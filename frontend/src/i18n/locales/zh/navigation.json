@@ -1,0 +1,29 @@
+{
+  "tabs": {
+    "discover": "发现",
+    "plan": "计划",
+    "queue": "待做",
+    "grocery": "购物",
+    "groceries": "购物车",
+    "ai": "AI",
+    "settings": "设置",
+    "profile": "我的"
+  },
+  "screens": {
+    "home": "首页",
+    "recipeDetail": "食谱详情",
+    "recipeList": "食谱列表",
+    "favorites": "收藏",
+    "browsingHistory": "浏览历史",
+    "monthlyStats": "月度统计",
+    "userProfile": "用户资料",
+    "userRegistration": "用户注册",
+    "dietaryPreferences": "饮食偏好",
+    "basicInfo": "基本信息",
+    "generateRecipe": "生成食谱",
+    "pictureIdentify": "图片识别",
+    "urlImport": "链接导入",
+    "stepPlayback": "步骤播放",
+    "sectionDetail": "分类详情"
+  }
+}

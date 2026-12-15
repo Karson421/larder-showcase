@@ -1,0 +1,63 @@
+{
+  "title": "个人资料设置",
+  "personalizeBadge": "个性化设置",
+  "step": "第 {{current}} 步，共 {{total}} 步",
+  "welcome": {
+    "title": "欢迎使用 Larder",
+    "description": "告诉我们您希望在整个体验中如何称呼您。",
+    "placeholder": "您的称呼",
+    "validation": "请输入至少两个字符。"
+  },
+  "bodyMetrics": {
+    "title": "身体指标",
+    "description": "分享您的基本体型数据，以便我们为您提供个性化的营养指导。",
+    "heightLabel": "身高 (cm)",
+    "heightPlaceholder": "例如 170",
+    "weightLabel": "体重 (kg)",
+    "weightPlaceholder": "例如 60",
+    "heightValidation": "身高应在 {{min}} cm 至 {{max}} cm 之间。",
+    "weightValidation": "体重应在 {{min}} kg 至 {{max}} kg 之间。"
+  },
+  "caloriesTarget": {
+    "title": "每餐卡路里目标",
+    "description": "设置每餐的卡路里目标，以便为您推荐合适的食谱。",
+    "label": "每餐卡路里",
+    "placeholder": "例如 600",
+    "validation": "卡路里应在 {{min}} 至 {{max}} 千卡之间。"
+  },
+  "diningStyle": {
+    "title": "饮食风格",
+    "description": "选择最符合您日常饮食习惯的选项。"
+  },
+  "allergyWatchlist": {
+    "title": "过敏原列表",
+    "description": "告诉我们哪些食材需要避免。",
+    "note": "信息可能有误，请仔细核实。"
+  },
+  "review": {
+    "title": "确认信息",
+    "description": "在完成设置前，请确认您的个人资料。",
+    "summaryTitle": "资料摘要",
+    "nameLabel": "姓名",
+    "heightLabel": "身高",
+    "weightLabel": "体重",
+    "caloriesLabel": "每餐卡路里",
+    "diningStyleLabel": "饮食风格",
+    "allergiesLabel": "过敏原",
+    "noneAdded": "未添加"
+  },
+  "buttons": {
+    "cancel": "取消",
+    "back": "返回",
+    "continue": "继续",
+    "finish": "完成",
+    "saving": "保存中...",
+    "start": "开始"
+  },
+  "alerts": {
+    "saveSuccessTitle": "资料已保存",
+    "saveSuccessMessage": "您的偏好已同步。",
+    "saveFailedTitle": "保存失败",
+    "saveFailedMessage": "请重试。"
+  }
+}

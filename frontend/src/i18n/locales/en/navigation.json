@@ -1,0 +1,29 @@
+{
+  "tabs": {
+    "discover": "Discover",
+    "plan": "Plan",
+    "queue": "Queue",
+    "grocery": "Grocery",
+    "groceries": "Grocery",
+    "ai": "AI",
+    "settings": "Settings",
+    "profile": "Profile"
+  },
+  "screens": {
+    "home": "Home",
+    "recipeDetail": "Recipe Detail",
+    "recipeList": "Recipe List",
+    "favorites": "Favorites",
+    "browsingHistory": "Browsing History",
+    "monthlyStats": "Monthly Stats",
+    "userProfile": "User Profile",
+    "userRegistration": "User Registration",
+    "dietaryPreferences": "Dietary Preferences",
+    "basicInfo": "Basic Info",
+    "generateRecipe": "Generate Recipe",
+    "pictureIdentify": "Picture Identify",
+    "urlImport": "URL Import",
+    "stepPlayback": "Step Playback",
+    "sectionDetail": "Section Detail"
+  }
+}

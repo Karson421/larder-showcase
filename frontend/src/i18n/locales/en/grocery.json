@@ -1,0 +1,9 @@
+{
+  "title": "Groceries",
+  "empty": {
+    "title": "Nothing here yet",
+    "subtitle": "Add recipes to your queue first",
+    "goToQueue": "Go to Queue"
+  },
+  "merged": "merged"
+}

@@ -1,0 +1,63 @@
+{
+  "title": "Profile Setup",
+  "personalizeBadge": "Personalize Larder",
+  "step": "Step {{current}} of {{total}}",
+  "welcome": {
+    "title": "Welcome to Larder",
+    "description": "Tell us how you would like to be addressed across the experience.",
+    "placeholder": "Preferred name",
+    "validation": "Please enter at least two characters."
+  },
+  "bodyMetrics": {
+    "title": "Body Metrics",
+    "description": "Share your baseline measurements so we can tailor nutritional guidance.",
+    "heightLabel": "Height (cm)",
+    "heightPlaceholder": "e.g. 170",
+    "weightLabel": "Weight (kg)",
+    "weightPlaceholder": "e.g. 60",
+    "heightValidation": "Height should be between {{min}} cm and {{max}} cm.",
+    "weightValidation": "Weight should be between {{min}} kg and {{max}} kg."
+  },
+  "caloriesTarget": {
+    "title": "Meal Calorie Target",
+    "description": "Set a target for calories per meal to guide recipe recommendations.",
+    "label": "Calories per meal",
+    "placeholder": "e.g. 600",
+    "validation": "Calories should be between {{min}} and {{max}} kcal."
+  },
+  "diningStyle": {
+    "title": "Dining Style",
+    "description": "Select the profile that best reflects your day-to-day approach to food."
+  },
+  "allergyWatchlist": {
+    "title": "Allergy Watchlist",
+    "description": "Let us know what ingredients to keep off your plate.",
+    "note": "Info may contain errors — please double-check."
+  },
+  "review": {
+    "title": "Review & Confirm",
+    "description": "Here is a quick overview before we finalize your profile.",
+    "summaryTitle": "Profile Summary",
+    "nameLabel": "Name",
+    "heightLabel": "Height",
+    "weightLabel": "Weight",
+    "caloriesLabel": "Calories / meal",
+    "diningStyleLabel": "Dining Style",
+    "allergiesLabel": "Allergies",
+    "noneAdded": "None added"
+  },
+  "buttons": {
+    "cancel": "Cancel",
+    "back": "Back",
+    "continue": "Continue",
+    "finish": "Finish",
+    "saving": "Saving...",
+    "start": "Start"
+  },
+  "alerts": {
+    "saveSuccessTitle": "Profile Saved",
+    "saveSuccessMessage": "Your preferences are now synced.",
+    "saveFailedTitle": "Save failed",
+    "saveFailedMessage": "Please try again."
+  }
+}

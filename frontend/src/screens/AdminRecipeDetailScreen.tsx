@@ -1,0 +1,699 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  Image,
+  TouchableOpacity,
+  StyleSheet,
+  Dimensions,
+  Platform,
+  LayoutAnimation,
+  UIManager,
+  InteractionManager,
+} from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useTranslation } from 'react-i18next';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RouteProp } from '@react-navigation/native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SymbolView } from 'expo-symbols';
+import { Play, PaperPlaneRight, PencilSimple, Clock, Fire, Star, Plus, CaretDown, ShoppingCart } from 'phosphor-react-native';
+import { Colors, Spacing, BorderRadius, Typography } from '../constants';
+import { BlurScreenWrapper } from '../components/BlurScreenWrapper';
+import { PortionBottomSheet } from '../components/PortionBottomSheet';
+import { AddIngredientsBottomSheet } from '../components/AddIngredientsBottomSheet';
+import { getIngredientEmoji } from '../utils/ingredientEmoji';
+import { useToast } from '../context/ToastContext';
+import { useGrocery } from '../context/GroceryContext';
+import { syncGroceryQueue } from '../services/grocerySync';
+import type { RootStackParamList } from '../types';
+import { setEditorRecommendation } from '../services/api/editorRecommendationsApi';
+// Admin detail should not record recent view/cook events.
+
+const { width, height } = Dimensions.get('window');
+const HERO_HEIGHT = height * 0.5;
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type DetailRouteProp = RouteProp<RootStackParamList, 'AdminRecipeDetail'>;
+
+function formatTime(minutes: number): string {
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}
+
+function getDifficultyLabel(level: number): string {
+  const labels = ['Easy', 'Simple', 'Medium', 'Hard', 'Expert'];
+  return labels[Math.min(level - 1, 4)];
+}
+
+function toRoman(num: number): string {
+  const romanNumerals: [number, string][] = [
+    [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']
+  ];
+  let result = '';
+  for (const [value, symbol] of romanNumerals) {
+    while (num >= value) {
+      result += symbol;
+      num -= value;
+    }
+  }
+  return result;
+}
+
+function formatQuantity(quantity: number): string {
+  // Remove unnecessary decimal places
+  if (Number.isInteger(quantity)) {
+    return quantity.toString();
+  }
+  // Round to 1 decimal place if needed
+  const rounded = Math.round(quantity * 10) / 10;
+  if (Number.isInteger(rounded)) {
+    return rounded.toString();
+  }
+  return rounded.toString();
+}
+
+export function AdminRecipeDetailScreen() {
+  const { t } = useTranslation();
+  const navigation = useNavigation<NavigationProp>();
+  const route = useRoute<DetailRouteProp>();
+  const { recipe } = route.params;
+  const { showToast } = useToast();
+  const { addToGrocery, addMultipleToGrocery } = useGrocery();
+  const [showAllIngredients, setShowAllIngredients] = useState(false);
+  const [portions, setPortions] = useState(1);
+  const [isPosting, setIsPosting] = useState(false);
+  const [isPortionSheetVisible, setIsPortionSheetVisible] = useState(false);
+  const [isAddIngredientsSheetVisible, setIsAddIngredientsSheetVisible] = useState(false);
+  const [pendingIngredient, setPendingIngredient] = useState<{ name: string; quantity: number; unit: string } | null>(null);
+  const [isAddingAll, setIsAddingAll] = useState(false);
+  const [detailsReady, setDetailsReady] = useState(false);
+
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
+      setDetailsReady(true);
+    });
+
+    return () => task.cancel();
+  }, []);
+
+  const handlePlayPress = () => {
+    navigation.navigate('StepPlayback', { recipe });
+  };
+
+  const handlePostPress = useCallback(async () => {
+    if (isPosting) return;
+    setIsPosting(true);
+    try {
+      await setEditorRecommendation(recipe.id);
+      showToast({
+        title: "Editor's Pick 已更新",
+        subtitle: recipe.title,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '更新失败';
+      showToast({
+        title: '更新失败',
+        subtitle: message,
+      });
+    } finally {
+      setIsPosting(false);
+    }
+  }, [isPosting, recipe.id, recipe.title, showToast]);
+
+  const handleEditPress = useCallback(() => {
+    navigation.navigate('AdminRecipeEdit', { recipe });
+  }, [navigation, recipe]);
+
+  const handlePortionPress = useCallback(() => {
+    setIsPortionSheetVisible(true);
+  }, []);
+
+  const handlePortionClose = useCallback(() => {
+    setIsPortionSheetVisible(false);
+  }, []);
+
+  const handleComparePantryPress = useCallback(() => {
+    (navigation as any).navigate('PictureIdentify');
+  }, [navigation]);
+
+  const handlePortionSelect = useCallback((newPortions: number) => {
+    setPortions(newPortions);
+    showToast({
+      title: `${newPortions} ${t('recipes.portion')}${newPortions > 1 ? 's' : ''}`,
+      icon: 'check',
+    });
+  }, [showToast, t]);
+
+  const handleAddIngredientToGrocery = useCallback((name: string, quantity: number, unit: string) => {
+    setPendingIngredient({ name, quantity, unit });
+    setIsAddingAll(false);
+    setIsAddIngredientsSheetVisible(true);
+  }, []);
+
+  const handleConfirmAddIngredient = useCallback(() => {
+    if (pendingIngredient) {
+      const scaledQuantity = pendingIngredient.quantity * portions;
+      const capitalizedName = pendingIngredient.name.charAt(0).toUpperCase() + pendingIngredient.name.slice(1);
+      const emoji = getIngredientEmoji(pendingIngredient.name);
+      addToGrocery(pendingIngredient.name, scaledQuantity, pendingIngredient.unit);
+      showToast({
+        title: t('recipes.addedToGroceries'),
+        subtitle: `${capitalizedName} · ${formatQuantity(scaledQuantity)} ${pendingIngredient.unit}`,
+        emoji: emoji || '🥣',
+      });
+      setPendingIngredient(null);
+    }
+  }, [pendingIngredient, portions, addToGrocery, showToast, t]);
+
+  const handleAddIngredientsSheetClose = useCallback(() => {
+    setIsAddIngredientsSheetVisible(false);
+    setPendingIngredient(null);
+    setIsAddingAll(false);
+  }, []);
+
+  const handleAddAllIngredients = useCallback(() => {
+    setPendingIngredient(null);
+    setIsAddingAll(true);
+    setIsAddIngredientsSheetVisible(true);
+  }, []);
+
+  const handleConfirmAddAllIngredients = useCallback(async () => {
+    // 批量添加所有食材
+    const itemsToAdd = recipe.ingredients.map((ingredient) => ({
+      name: ingredient.name,
+      quantity: ingredient.quantity * portions,
+      unit: ingredient.unit,
+    }));
+
+    await addMultipleToGrocery(itemsToAdd);
+
+    showToast({
+      title: t('recipes.addedToGroceries'),
+      subtitle: t('recipes.ingredientsCount', { count: recipe.ingredients.length }),
+      emoji: '🛒',
+    });
+    setIsAddIngredientsSheetVisible(false);
+  }, [recipe.ingredients, portions, addMultipleToGrocery, showToast, t]);
+
+  const totalTime = recipe.prepTime + recipe.cookTime;
+  const displayedIngredients = showAllIngredients
+    ? recipe.ingredients
+    : recipe.ingredients.slice(0, 6);
+  const hasMoreIngredients = recipe.ingredients.length > 6;
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <BlurScreenWrapper title="" showBackButton backButtonColor={Colors.text}>
+        {/* Fixed Hero Section */}
+        <View style={styles.heroContainer}>
+          <Image
+            source={recipe.localImage || { uri: recipe.image }}
+            style={styles.heroImage}
+          />
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.8)']}
+            style={styles.heroGradient}
+          />
+          <View style={styles.heroContent}>
+            <Text style={styles.heroTitle}>{recipe.title}</Text>
+            <View style={styles.metaRow}>
+              {/* Rating */}
+              {recipe.rating !== undefined && (
+                <View style={styles.metaItem}>
+                  {Platform.OS === 'ios' ? (
+                    <SymbolView name="star.fill" size={16} tintColor="#FFD700" />
+                  ) : (
+                    <Star size={16} color="#FFD700" weight="fill" />
+                  )}
+                  <Text style={styles.metaText}>{recipe.rating.toFixed(1)}</Text>
+                </View>
+              )}
+              {/* Difficulty */}
+              <View style={styles.metaItem}>
+                <View style={styles.difficultyContainer}>
+                  {[1, 2, 3, 4, 5].map((level) => (
+                    <View
+                      key={level}
+                      style={[
+                        styles.difficultyCapsule,
+                        level <= recipe.difficulty && styles.difficultyCapsuleActive,
+                      ]}
+                    />
+                  ))}
+                </View>
+              </View>
+              {/* Time */}
+              <View style={styles.metaItem}>
+                {Platform.OS === 'ios' ? (
+                  <SymbolView name="clock" size={16} tintColor={Colors.surface} />
+                ) : (
+                  <Clock size={16} color={Colors.surface} />
+                )}
+                <Text style={styles.metaText}>{formatTime(totalTime)}</Text>
+              </View>
+              {/* Calories */}
+              <View style={styles.metaItem}>
+                {Platform.OS === 'ios' ? (
+                  <SymbolView name="flame" size={16} tintColor={Colors.surface} />
+                ) : (
+                  <Fire size={16} color={Colors.surface} />
+                )}
+                <Text style={styles.metaText}>{recipe.calories} kcal</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Scrollable Content Cards */}
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          overScrollMode="never"
+        >
+          <View style={styles.contentContainer}>
+            <View style={styles.actionButtonsRow}>
+              <TouchableOpacity style={styles.actionButton} onPress={handlePlayPress}>
+                {Platform.OS === 'ios' ? (
+                  <SymbolView name="play.fill" size={22} tintColor="#0ECD87" />
+                ) : (
+                  <Play size={22} color="#0ECD87" weight="fill" />
+                )}
+                <Text style={styles.actionButtonText}>{t('recipes.start')}</Text>
+              </TouchableOpacity>
+              <View style={styles.actionButtonsSpacer} />
+              <TouchableOpacity
+                style={[styles.iconButton, { backgroundColor: '#FAEAD1' }]}
+                onPress={handlePostPress}
+              >
+                {Platform.OS === 'ios' ? (
+                  <SymbolView name="paperplane.fill" size={22} tintColor="#FFBB38" />
+                ) : (
+                  <PaperPlaneRight size={22} color="#FFBB38" weight="fill" />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.iconButton, { backgroundColor: '#DFE1F5', marginLeft: 4 }]}
+                onPress={handleEditPress}
+              >
+                {Platform.OS === 'ios' ? (
+                  <SymbolView name="pencil" size={22} tintColor="#636FE4" />
+                ) : (
+                  <PencilSimple size={22} color="#636FE4" weight="fill" />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {detailsReady ? (
+              <>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>{t('recipes.ingredients')}</Text>
+                  <TouchableOpacity style={styles.portionSelector} onPress={handlePortionPress}>
+                    <Text style={styles.portionText}>{portions} {t('recipes.portion')}{portions > 1 ? 's' : ''}</Text>
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView name="chevron.down" size={14} tintColor={Colors.text} />
+                    ) : (
+                      <CaretDown size={14} color={Colors.text} weight="bold" />
+                    )}
+                  </TouchableOpacity>
+                </View>
+                {displayedIngredients.map((ingredient, index) => {
+                  const emoji = getIngredientEmoji(ingredient.name);
+                  const isLast = showAllIngredients
+                    ? index === recipe.ingredients.length - 1
+                    : index === displayedIngredients.length - 1 && !hasMoreIngredients;
+                  return (
+                    <View key={index} style={[
+                      styles.ingredientRow,
+                      isLast && styles.ingredientRowLast,
+                    ]}>
+                      <View style={styles.emojiContainer}>
+                        <Text style={styles.ingredientEmoji}>{emoji || '🥣'}</Text>
+                      </View>
+                      <View style={styles.ingredientTextContainer}>
+                        <Text style={styles.ingredientName}>
+                          {ingredient.name.charAt(0).toUpperCase() + ingredient.name.slice(1)}
+                        </Text>
+                        <Text style={styles.ingredientQuantity}>
+                          {formatQuantity(ingredient.quantity * portions)} {ingredient.unit}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.addToGroceryButton}
+                        onPress={() => handleAddIngredientToGrocery(ingredient.name, ingredient.quantity, ingredient.unit)}
+                      >
+                        {Platform.OS === 'ios' ? (
+                          <SymbolView name="plus" size={18} tintColor={Colors.textSecondary} />
+                        ) : (
+                          <Plus size={18} color={Colors.textSecondary} weight="bold" />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+                {hasMoreIngredients && !showAllIngredients && (
+                  <View style={styles.viewAllOverlay}>
+                    <LinearGradient
+                      colors={['rgba(242,242,247,0)', 'rgba(242,242,247,0.8)', 'rgba(242,242,247,1)']}
+                      locations={[0, 0.3, 1]}
+                      style={styles.viewAllGradient}
+                    />
+                    <TouchableOpacity
+                      style={styles.viewAllButton}
+                      onPress={() => {
+                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        setShowAllIngredients(true);
+                      }}
+                    >
+                      {Platform.OS === 'ios' ? (
+                        <SymbolView name="chevron.down" size={14} tintColor={Colors.textSecondary} />
+                      ) : (
+                        <CaretDown size={14} color={Colors.textSecondary} weight="bold" />
+                      )}
+                      <Text style={styles.viewAllText}>{t('recipes.viewAll')}</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                <View style={styles.ingredientButtonsRow}>
+                  <TouchableOpacity style={styles.addIngredientsButton} onPress={handleAddAllIngredients}>
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView name="cart.badge.plus" size={20} tintColor={Colors.surface} />
+                    ) : (
+                      <ShoppingCart size={20} color={Colors.surface} weight="fill" />
+                    )}
+                    <Text style={styles.addIngredientsText}>{t('recipes.addIngredients')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.comparePantryButton} onPress={handleComparePantryPress}>
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView name="refrigerator" size={20} tintColor={Colors.text} />
+                    ) : (
+                      <ShoppingCart size={20} color={Colors.text} weight="fill" />
+                    )}
+                    <Text style={styles.comparePantryText}>{t('recipes.comparePantry')}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.sectionTitle, { marginTop: Spacing.lg }]}>{t('recipes.method')}</Text>
+                {recipe.steps.map((step, index) => (
+                  <View key={index} style={[
+                    styles.stepRow,
+                    index === recipe.steps.length - 1 && styles.stepRowLast,
+                  ]}>
+                    <Text style={styles.stepNumber}>{index + 1}</Text>
+                    <Text style={styles.stepText}>{step}</Text>
+                  </View>
+                ))}
+              </>
+            ) : (
+              <Text style={styles.loadingText}>{t('recipes.loadingDetails')}</Text>
+            )}
+
+            {/* Bottom spacing */}
+            <View style={{ height: Spacing.lg }} />
+          </View>
+        </ScrollView>
+      </BlurScreenWrapper>
+      <PortionBottomSheet
+        isVisible={isPortionSheetVisible}
+        currentPortions={portions}
+        onClose={handlePortionClose}
+        onSelect={handlePortionSelect}
+      />
+      <AddIngredientsBottomSheet
+        isVisible={isAddIngredientsSheetVisible}
+        ingredientCount={isAddingAll ? recipe.ingredients.length : 1}
+        onClose={handleAddIngredientsSheetClose}
+        onAdd={isAddingAll ? handleConfirmAddAllIngredients : handleConfirmAddIngredient}
+      />
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  // Hero Section - Fixed at top
+  heroContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: HERO_HEIGHT,
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  heroGradient: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '60%',
+  },
+  heroContent: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xl + Spacing.lg,
+  },
+  heroTitle: {
+    color: Colors.surface,
+    fontSize: 28,
+    fontWeight: '700',
+    marginBottom: Spacing.md,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: Spacing.lg,
+    gap: 6,
+  },
+  metaText: {
+    color: Colors.surface,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  difficultyContainer: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  difficultyCapsule: {
+    width: 4,
+    height: 14,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+  },
+  difficultyCapsuleActive: {
+    backgroundColor: Colors.surface,
+  },
+  // ScrollView
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingTop: HERO_HEIGHT - Spacing.lg,
+  },
+  // Content Section
+  contentContainer: {
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    backgroundColor: Colors.background,
+    paddingTop: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 500,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  sectionTitle: {
+    ...Typography.title2,
+    color: Colors.text,
+    fontWeight: '600',
+  },
+  portionSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  portionText: {
+    color: Colors.text,
+    fontSize: 14,
+  },
+  ingredientRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  ingredientRowLast: {
+    borderBottomWidth: 0,
+  },
+  emojiContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E5E5EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
+  },
+  ingredientEmoji: {
+    fontSize: 18,
+  },
+  ingredientTextContainer: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  ingredientName: {
+    ...Typography.callout,
+    color: Colors.text,
+    fontWeight: '500',
+  },
+  ingredientQuantity: {
+    ...Typography.footnote,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  addToGroceryButton: {
+    padding: Spacing.xs,
+  },
+  viewAllOverlay: {
+    marginTop: -68,
+    height: 68,
+  },
+  viewAllGradient: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  viewAllButton: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+    gap: 4,
+    paddingBottom: 24,
+    opacity: 0.75,
+  },
+  viewAllText: {
+    color: Colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  ingredientButtonsRow: {
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+  },
+  addIngredientsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#292528',
+    height: 48,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    gap: Spacing.xs,
+  },
+  addIngredientsText: {
+    color: Colors.surface,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  comparePantryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFC684',
+    height: 48,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    gap: Spacing.xs,
+  },
+  comparePantryText: {
+    color: Colors.text,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  actionButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
+  },
+  actionButtonsSpacer: {
+    flex: 1,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#CFF2E5',
+    height: 48,
+    paddingHorizontal: Spacing.xl,
+    borderRadius: 999,
+    gap: Spacing.xs,
+  },
+  actionButtonText: {
+    color: '#0ECD87',
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  iconButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  stepRowLast: {
+    borderBottomWidth: 0,
+  },
+  loadingText: {
+    color: Colors.textSecondary,
+    ...Typography.callout,
+    textAlign: 'center',
+    paddingVertical: Spacing.lg,
+  },
+  stepNumber: {
+    color: Colors.text,
+    fontSize: 40,
+    fontFamily: 'Handwritten',
+    marginRight: Spacing.sm,
+    width: 28,
+    textAlign: 'center',
+  },
+  stepText: {
+    flex: 1,
+    ...Typography.callout,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+});

@@ -1,0 +1,9 @@
+{
+  "title": "购物清单",
+  "empty": {
+    "title": "这里还没有东西",
+    "subtitle": "先添加食谱到待做队列",
+    "goToQueue": "前往待做列表"
+  },
+  "merged": "合并"
+}

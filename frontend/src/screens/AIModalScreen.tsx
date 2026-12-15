@@ -1,0 +1,1857 @@
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+  FlatList,
+  Image,
+  Keyboard,
+  Linking,
+  LayoutChangeEvent,
+  KeyboardAvoidingView,
+  ScrollView,
+  Animated,
+  Dimensions,
+} from 'react-native';
+import type { ColorValue } from 'react-native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RouteProp } from '@react-navigation/native';
+import type { RootStackParamList, Recipe } from '../types';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import MaskedView from '@react-native-masked-view/masked-view';
+import { easeGradient } from 'react-native-easing-gradient';
+import { SymbolView } from 'expo-symbols';
+import { X, PaperPlaneTilt, Camera } from 'phosphor-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { File } from 'expo-file-system/next';
+import { Colors, Spacing, BorderRadius, Typography } from '../constants';
+import Markdown from 'react-native-markdown-display';
+import { useGrocery } from '../context/GroceryContext';
+import { useToast } from '../context/ToastContext';
+import { GroceryReviewBottomSheet } from '../components/GroceryReviewBottomSheet';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// Pre-set decorative emojis for grocery card (fixed 12 items, 2 rows of 6)
+const DECORATIVE_EMOJIS = [
+  '🥚', '🍅', '🍗', '🍚', '🧅', '🧄',
+  '🥦', '🥕', '🥛', '🧀', '🍋', '🌿',
+];
+
+// Staggered opacity values for visual interest (not linear gradient)
+const DECORATIVE_OPACITIES = [
+  1.0, 0.7, 0.9, 0.6, 0.85, 0.75,
+  0.8, 0.65, 0.95, 0.55, 0.7, 0.6,
+];
+
+// Convert image URI to base64 using new expo-file-system API
+async function imageUriToBase64(uri: string): Promise<string> {
+  const file = new File(uri);
+  const base64 = await file.base64();
+  return base64;
+}
+
+// Claude API content types for vision
+type ClaudeImageContent = {
+  type: 'image';
+  source: { type: 'base64'; media_type: 'image/jpeg'; data: string };
+};
+type ClaudeTextContent = { type: 'text'; text: string };
+type ClaudeContent = ClaudeImageContent | ClaudeTextContent;
+type ClaudeMessage = { role: 'user' | 'assistant'; content: string | ClaudeContent[] };
+
+// Claude API Configuration
+const CLAUDE_API_KEY = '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';
+const CLAUDE_API_URL = 'https://api.anthropic.com/v1/messages';
+const CLAUDE_MODEL = 'claude-haiku-4-5-20251001';
+
+const SYSTEM_PROMPT = `You are a helpful cooking assistant in the Larder app. You help users with:
+- Recipe suggestions based on ingredients, cravings, or dietary preferences
+- Cooking tips and techniques
+- Ingredient substitutions
+- Meal planning ideas
+- Food pairing recommendations
+- Adding ingredients to grocery/shopping list
+
+When suggesting recipes, respond ONLY with a JSON block, no text before or after:
+\`\`\`json
+{
+  "message": "",
+  "recipes": [
+    {
+      "title": "Recipe Name",
+      "difficulty": 2,
+      "prepTime": 15,
+      "cookTime": 30,
+      "calories": 450,
+      "ingredients": [
+        {"name": "ingredient1", "quantity": 2, "unit": "cups"},
+        {"name": "ingredient2", "quantity": 1, "unit": "tbsp"}
+      ],
+      "steps": [
+        "Step 1 instruction",
+        "Step 2 instruction"
+      ]
+    }
+  ]
+}
+\`\`\`
+
+When the user wants to add ingredients to their grocery/shopping list (e.g., "add ingredients to my list", "I need to buy these", "add to grocery"), respond with:
+\`\`\`json
+{
+  "message": "Here are the ingredients for [recipe name]. Review and tap Confirm to add them to your grocery list.",
+  "grocery": [
+    {"name": "ingredient name", "quantity": 2, "unit": "cups", "emoji": "🥕"}
+  ]
+}
+\`\`\`
+
+Rules:
+- difficulty is 1-5 (1=easy, 5=hard)
+- prepTime and cookTime are in minutes
+- Always include at least 3-5 ingredients and 3-6 steps
+- ALWAYS generate exactly 2 recipes when suggesting recipes
+- For non-recipe questions, respond normally without JSON
+- IMPORTANT: When generating recipes, output ONLY the JSON block with no introductory text. Keep "message" empty.
+- For grocery suggestions, include appropriate food emojis for each ingredient`;
+
+// Google Imagen API for recipe images
+const IMAGEN_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '';
+const IMAGEN_MODEL = 'imagen-4.0-generate-preview-06-06'; // Higher quality
+const IMAGEN_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${IMAGEN_MODEL}:predict`;
+
+async function generateRecipeImage(recipeTitle: string): Promise<string | null> {
+  const prompt = `${recipeTitle}, minimalist food photography, solid color background, no plate, no props, no shadow, clean and simple, centered, floating food, Apple style`;
+
+  try {
+    const response = await fetch(IMAGEN_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': IMAGEN_API_KEY,
+      },
+      body: JSON.stringify({
+        instances: [{ prompt }],
+        parameters: { sampleCount: 1 },
+      }),
+    });
+
+    if (response.ok) {
+      const result = await response.json();
+      if (result.predictions?.[0]?.bytesBase64Encoded) {
+        return `data:image/png;base64,${result.predictions[0].bytesBase64Encoded}`;
+      }
+    } else {
+      const errorText = await response.text();
+      console.error('Imagen API error:', response.status, errorText);
+    }
+  } catch (error) {
+    console.error('Image generation error:', error);
+  }
+  return null;
+}
+
+// Function to call Claude API with streaming support (supports vision)
+function callClaudeAPI(
+  messages: ClaudeMessage[],
+  onChunk: (text: string) => void
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', CLAUDE_API_URL);
+
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.setRequestHeader('x-api-key', CLAUDE_API_KEY);
+    xhr.setRequestHeader('anthropic-version', '2023-06-01');
+    xhr.setRequestHeader('anthropic-dangerous-direct-browser-access', 'true');
+
+    let fullText = '';
+    let lastProcessedIndex = 0;
+
+    xhr.onprogress = () => {
+      const newData = xhr.responseText.substring(lastProcessedIndex);
+      lastProcessedIndex = xhr.responseText.length;
+
+      const lines = newData.split('\n');
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const data = line.slice(6).trim();
+          if (!data || data === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+              fullText += parsed.delta.text;
+              onChunk(fullText);
+            }
+          } catch {
+            // Skip invalid JSON lines
+          }
+        }
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(fullText);
+      } else {
+        reject(new Error(`API error ${xhr.status}: ${xhr.responseText}`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error'));
+    };
+
+    xhr.send(JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 1024,
+      system: SYSTEM_PROMPT,
+      messages: messages,
+      stream: true,
+    }));
+  });
+}
+
+const HEADER_HEIGHT = 48;
+const GRADIENT_EXTRA = 25;
+
+// Header gradient: black=show, transparent=hide (top to bottom, fades out at bottom)
+const headerGradient = easeGradient({
+  colorStops: {
+    0: { color: 'rgba(0,0,0,0.99)' },
+    0.5: { color: 'black' },
+    1: { color: 'transparent' },
+  },
+});
+
+const headerMaskColors = (
+  headerGradient.colors.length >= 2 ? headerGradient.colors : ['black', 'transparent']
+) as unknown as readonly [ColorValue, ColorValue, ...ColorValue[]];
+const headerMaskLocations = (
+  headerGradient.locations.length >= 2 ? headerGradient.locations : [0, 1]
+) as unknown as readonly [number, number, ...number[]];
+
+// Bottom gradient: transparent=hide, black=show (top to bottom, fades in from top)
+const bottomGradient = easeGradient({
+  colorStops: {
+    0: { color: 'transparent' },
+    0.5: { color: 'black' },
+    1: { color: 'rgba(0,0,0,0.99)' },
+  },
+});
+
+const bottomMaskColors = (
+  bottomGradient.colors.length >= 2 ? bottomGradient.colors : ['transparent', 'black']
+) as unknown as readonly [ColorValue, ColorValue, ...ColorValue[]];
+const bottomMaskLocations = (
+  bottomGradient.locations.length >= 2 ? bottomGradient.locations : [0, 1]
+) as unknown as readonly [number, number, ...number[]];
+
+interface AIRecipe {
+  id: string;
+  title: string;
+  image: string;
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  prepTime: number;
+  cookTime: number;
+  calories: number;
+  ingredients: { name: string; quantity: number; unit: string }[];
+  steps: string[];
+}
+
+interface AIGroceryItem {
+  name: string;
+  quantity?: number;
+  unit?: string;
+  emoji?: string;
+}
+
+interface ParsedAIResponse {
+  message: string;
+  recipes?: AIRecipe[];
+  grocery?: AIGroceryItem[];
+}
+
+function parseAIResponse(text: string): ParsedAIResponse | null {
+  // Try to extract JSON from markdown code block
+  const jsonMatch = text.match(/```json\s*([\s\S]*?)\s*```/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[1]);
+      // Handle recipe suggestions
+      if (parsed.recipes && Array.isArray(parsed.recipes)) {
+        return {
+          message: parsed.message || '',
+          recipes: parsed.recipes.map((r: any, idx: number) => ({
+            id: `ai-recipe-${Date.now()}-${idx}`,
+            title: r.title || 'Untitled Recipe',
+            image: '', // Will be generated
+            difficulty: Math.min(5, Math.max(1, r.difficulty || 2)) as 1|2|3|4|5,
+            prepTime: r.prepTime || 10,
+            cookTime: r.cookTime || 20,
+            calories: r.calories || 300,
+            ingredients: r.ingredients || [],
+            steps: r.steps || [],
+          })),
+        };
+      }
+      // Handle grocery suggestions
+      if (parsed.grocery && Array.isArray(parsed.grocery)) {
+        return {
+          message: parsed.message || '',
+          grocery: parsed.grocery.map((g: any) => ({
+            name: g.name || 'Unknown',
+            quantity: g.quantity,
+            unit: g.unit,
+            emoji: g.emoji,
+          })),
+        };
+      }
+    } catch (e) {
+      console.log('Failed to parse AI JSON:', e);
+    }
+  }
+  return null;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  images?: string[];
+  contextRecipe?: Recipe; // Attached recipe for context
+  isThinking?: boolean;
+  recipes?: AIRecipe[];
+  grocery?: AIGroceryItem[]; // Grocery suggestions
+  groceryConfirmed?: boolean; // Whether grocery was added
+}
+
+
+// Animated thinking dots component
+function ThinkingDots() {
+  const dot1 = useRef(new Animated.Value(0.4)).current;
+  const dot2 = useRef(new Animated.Value(0.4)).current;
+  const dot3 = useRef(new Animated.Value(0.4)).current;
+
+  useEffect(() => {
+    const animate = () => {
+      Animated.loop(
+        Animated.stagger(160, [
+          Animated.sequence([
+            Animated.timing(dot1, { toValue: 1, duration: 400, useNativeDriver: true }),
+            Animated.timing(dot1, { toValue: 0.4, duration: 400, useNativeDriver: true }),
+          ]),
+          Animated.sequence([
+            Animated.timing(dot2, { toValue: 1, duration: 400, useNativeDriver: true }),
+            Animated.timing(dot2, { toValue: 0.4, duration: 400, useNativeDriver: true }),
+          ]),
+          Animated.sequence([
+            Animated.timing(dot3, { toValue: 1, duration: 400, useNativeDriver: true }),
+            Animated.timing(dot3, { toValue: 0.4, duration: 400, useNativeDriver: true }),
+          ]),
+        ])
+      ).start();
+    };
+    animate();
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={styles.thinkingDots}>
+      <Animated.View style={[styles.dot, { opacity: dot1 }]} />
+      <Animated.View style={[styles.dot, { opacity: dot2 }]} />
+      <Animated.View style={[styles.dot, { opacity: dot3 }]} />
+    </View>
+  );
+}
+
+// Recipe card dimensions - fit 2 cards per row with gap
+const RECIPE_CARD_GAP = 12;
+const RECIPE_CARD_WIDTH = (SCREEN_WIDTH - Spacing.md * 2 - RECIPE_CARD_GAP) / 2;
+const RECIPE_CARD_HEIGHT = RECIPE_CARD_WIDTH * 1.4;
+
+function formatTime(minutes: number): string {
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}
+
+interface AIRecipeCardProps {
+  recipe: AIRecipe;
+  onPress: () => void;
+}
+
+function AIRecipeCard({ recipe, onPress }: AIRecipeCardProps) {
+  const totalTime = recipe.prepTime + recipe.cookTime;
+
+  return (
+    <TouchableOpacity style={styles.recipeCard} onPress={onPress} activeOpacity={0.9}>
+      {recipe.image ? (
+        <Image source={{ uri: recipe.image }} style={styles.recipeCardImage} />
+      ) : (
+        <View style={styles.recipeCardPlaceholder}>
+          <Text style={styles.recipeCardPlaceholderText}>🍳</Text>
+        </View>
+      )}
+      <LinearGradient
+        colors={['transparent', 'rgba(0,0,0,0.45)']}
+        style={styles.recipeCardGradient}
+      />
+      <View style={styles.recipeCardContent}>
+        <Text style={styles.recipeCardTitle} numberOfLines={2}>
+          {recipe.title}
+        </Text>
+        <View style={styles.recipeCardMeta}>
+          <View style={styles.difficultyContainer}>
+            {[1, 2, 3, 4, 5].map((level) => (
+              <View
+                key={level}
+                style={[
+                  styles.difficultyCapsule,
+                  level <= recipe.difficulty && styles.difficultyCapsuleActive,
+                ]}
+              />
+            ))}
+          </View>
+          <Text style={styles.recipeCardTime}>{formatTime(totalTime)}</Text>
+        </View>
+      </View>
+      <View style={styles.recipeCardBorder} pointerEvents="none" />
+    </TouchableOpacity>
+  );
+}
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+
+const aiMarkdownStyles = StyleSheet.create({
+  body: {
+    color: Colors.textSecondary,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  paragraph: {
+    marginTop: 0,
+    marginBottom: 8,
+  },
+  heading1: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: Colors.text,
+    marginTop: 0,
+    marginBottom: 8,
+  },
+  heading2: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: Colors.text,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  heading3: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: Colors.text,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  link: {
+    color: Colors.primary,
+  },
+  code_inline: {
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  code_block: {
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    padding: 10,
+    borderRadius: 10,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  fence: {
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    padding: 10,
+    borderRadius: 10,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+});
+
+type AIModalRouteProp = RouteProp<RootStackParamList, 'AIModal'>;
+
+export function AIModalScreen() {
+  const { t } = useTranslation();
+  const navigation = useNavigation<NavigationProp>();
+  const route = useRoute<AIModalRouteProp>();
+  const insets = useSafeAreaInsets();
+  const inputRef = useRef<TextInput>(null);
+  const flatListRef = useRef<FlatList>(null);
+  const { addMultipleToGrocery } = useGrocery();
+  const { showToast } = useToast();
+
+  // Get params from navigation (if coming from recipe detail or compare pantry)
+  const contextRecipe = route.params?.recipe;
+  const initialImages = route.params?.images;
+  const autoSendPrompt = route.params?.autoSendPrompt;
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [inputText, setInputText] = useState('');
+  const [selectedImages, setSelectedImages] = useState<string[]>(initialImages || []);
+  const autoSendTriggeredRef = useRef(false);
+  const [inputHeight, setInputHeight] = useState(24);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [bottomContentHeight, setBottomContentHeight] = useState(0);
+  const [attachedRecipe, setAttachedRecipe] = useState<Recipe | null>(contextRecipe || null);
+
+  // Grocery review modal state
+  const [groceryReviewVisible, setGroceryReviewVisible] = useState(false);
+  const [groceryReviewItems, setGroceryReviewItems] = useState<AIGroceryItem[]>([]);
+  const [groceryReviewMessageId, setGroceryReviewMessageId] = useState<string | null>(null);
+
+  // Track which grocery cards have been confirmed (permanent state)
+  const [confirmedGroceryIds, setConfirmedGroceryIds] = useState<Set<string>>(new Set());
+
+  const hasText = inputText.trim().length > 0;
+  const hasImages = selectedImages.length > 0;
+  const hasRecipe = attachedRecipe !== null;
+  const hasContent = hasText || hasImages || hasRecipe;
+  const isEmptyState = messages.length === 0;
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const handleBottomContentLayout = useCallback((e: LayoutChangeEvent) => {
+    const nextHeight = e.nativeEvent.layout.height;
+    setBottomContentHeight((prev) => (Math.abs(prev - nextHeight) > 1 ? nextHeight : prev));
+  }, []);
+
+  const handleClose = useCallback(() => {
+    navigation.goBack();
+  }, [navigation]);
+
+  const handleMarkdownLinkPress = useCallback((url: string) => {
+    const isWebUrl = url.startsWith('https://') || url.startsWith('http://');
+    if (isWebUrl) {
+      Linking.openURL(url).catch(() => {});
+    }
+    return false;
+  }, []);
+
+  const handleCameraPress = useCallback(async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets[0]) {
+      setSelectedImages((prev) => [...prev, result.assets[0].uri].slice(0, 4));
+    }
+  }, []);
+
+  const handleRemoveImage = useCallback((uri: string) => {
+    setSelectedImages((prev) => prev.filter((img) => img !== uri));
+  }, []);
+
+  // For inverted FlatList, we reverse the messages so newest appears at bottom
+  const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
+
+  // Auto-send function for compare pantry mode
+  const handleComparePantry = useCallback(async (
+    images: string[],
+    recipe: Recipe
+  ) => {
+    // User-visible message (simple and friendly)
+    const displayMessage = `Help me check what's in my fridge for "${recipe.title}"`;
+
+    // Detailed prompt for AI (not shown to user)
+    const aiPrompt = `Look at this photo of my fridge/pantry. I want to cook "${recipe.title}" which needs these ingredients: ${recipe.ingredients.map((i) => i.name).join(', ')}.
+
+Please:
+1. Identify which ingredients from the recipe I already have (visible in the photo)
+2. List only the MISSING ingredients that I need to buy
+
+IMPORTANT: Respond with a grocery JSON block containing ONLY the missing ingredients:
+\`\`\`json
+{
+  "message": "I found [X] ingredients in your fridge. You still need these items:",
+  "grocery": [
+    {"name": "ingredient name", "quantity": 1, "unit": "piece", "emoji": "🥕"}
+  ]
+}
+\`\`\``;
+
+    const newMessage: ChatMessage = {
+      id: Date.now().toString(),
+      role: 'user',
+      content: displayMessage,
+      images: images.length > 0 ? images : undefined,
+      contextRecipe: recipe,
+    };
+
+    // Add user message
+    setMessages((prev) => [...prev, newMessage]);
+    setInputText('');
+    setSelectedImages([]);
+    setAttachedRecipe(null);
+
+    // Add thinking indicator
+    const assistantId = (Date.now() + 1).toString();
+    setMessages((prev) => [...prev, {
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      isThinking: true,
+    }]);
+
+    try {
+      // Build message for API (with vision support)
+      const apiMessages: ClaudeMessage[] = [];
+
+      // Add user message with images and AI prompt
+      const content: ClaudeContent[] = [];
+      for (const uri of images) {
+        try {
+          const base64 = await imageUriToBase64(uri);
+          content.push({
+            type: 'image',
+            source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
+          });
+        } catch (e) {
+          console.error('[Vision] Failed to load image:', uri, e);
+        }
+      }
+      content.push({ type: 'text', text: aiPrompt });
+      apiMessages.push({ role: 'user', content });
+
+      // Call Claude API with streaming
+      const fullResponse = await callClaudeAPI(apiMessages, (streamedText) => {
+        const hasJson = streamedText.includes('```json');
+        if (!hasJson && streamedText.length > 0) {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const idx = updated.findIndex((m) => m.id === assistantId);
+            if (idx !== -1) {
+              updated[idx] = {
+                ...updated[idx],
+                content: streamedText,
+                isThinking: false,
+              };
+            }
+            return updated;
+          });
+        }
+      });
+
+      // After streaming completes, check for grocery JSON
+      const parsed = parseAIResponse(fullResponse);
+
+      if (parsed && parsed.grocery && parsed.grocery.length > 0) {
+        // Show grocery suggestion card
+        setMessages((prev) => {
+          const updated = [...prev];
+          const idx = updated.findIndex((m) => m.id === assistantId);
+          if (idx !== -1) {
+            updated[idx] = {
+              ...updated[idx],
+              content: parsed.message,
+              grocery: parsed.grocery,
+              groceryConfirmed: false,
+              isThinking: false,
+            };
+          }
+          return updated;
+        });
+      } else {
+        // No grocery JSON - show the response without JSON block
+        let fallbackContent = fullResponse;
+        const jsonMatch = fullResponse.match(/```json[\s\S]*?```/);
+        if (jsonMatch) {
+          fallbackContent = fullResponse.replace(jsonMatch[0], '').trim();
+        }
+        setMessages((prev) => {
+          const updated = [...prev];
+          const idx = updated.findIndex((m) => m.id === assistantId);
+          if (idx !== -1) {
+            updated[idx] = {
+              ...updated[idx],
+              content: fallbackContent || '',
+              isThinking: false,
+            };
+          }
+          return updated;
+        });
+      }
+    } catch (error) {
+      console.error('Claude API error:', error);
+      setMessages((prev) => {
+        const updated = [...prev];
+        const idx = updated.findIndex((m) => m.id === assistantId);
+        if (idx !== -1) {
+          updated[idx] = {
+            ...updated[idx],
+            content: "Sorry, I couldn't process your request. Please try again.",
+            isThinking: false,
+          };
+        }
+        return updated;
+      });
+    }
+  }, []);
+
+  // Auto-send message when coming from compare pantry mode
+  useEffect(() => {
+    if (autoSendPrompt === 'comparePantry' && initialImages && initialImages.length > 0 && contextRecipe && !autoSendTriggeredRef.current) {
+      autoSendTriggeredRef.current = true;
+      // Trigger the send after a short delay to ensure UI is ready
+      setTimeout(() => {
+        handleComparePantry(initialImages, contextRecipe);
+      }, 300);
+    }
+  }, [autoSendPrompt, initialImages, contextRecipe, handleComparePantry]);
+
+  const handleSend = useCallback(async () => {
+    if (!hasContent) return;
+
+    const userContent = inputText.trim();
+    const currentImages = hasImages ? [...selectedImages] : [];
+    const currentRecipe = attachedRecipe;
+    const newMessage: ChatMessage = {
+      id: Date.now().toString(),
+      role: 'user',
+      content: userContent,
+      images: currentImages.length > 0 ? currentImages : undefined,
+      contextRecipe: currentRecipe || undefined,
+    };
+
+    // Add user message
+    setMessages((prev) => [...prev, newMessage]);
+    setInputText('');
+    setSelectedImages([]);
+    setAttachedRecipe(null);
+    setInputHeight(24);
+
+    // Add thinking indicator
+    const assistantId = (Date.now() + 1).toString();
+    setMessages((prev) => [...prev, {
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      isThinking: true,
+    }]);
+
+    try {
+      // Build message history for API (with vision support)
+      const apiMessages: ClaudeMessage[] = [];
+
+      // Add previous messages (excluding the current thinking message)
+      for (const msg of messages) {
+        if (!msg.isThinking) {
+          if (msg.images && msg.images.length > 0 && msg.role === 'user') {
+            // User message with images
+            const content: ClaudeContent[] = [];
+            for (const uri of msg.images) {
+              try {
+                const base64 = await imageUriToBase64(uri);
+                content.push({
+                  type: 'image',
+                  source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
+                });
+              } catch (e) {
+                console.warn('Failed to load image:', uri);
+              }
+            }
+            if (msg.content) {
+              content.push({ type: 'text', text: msg.content });
+            }
+            if (content.length > 0) {
+              apiMessages.push({ role: 'user', content });
+            }
+          } else {
+            apiMessages.push({ role: msg.role, content: msg.content });
+          }
+        }
+      }
+
+      // Build context text including recipe if attached
+      let contextText = userContent;
+      if (currentRecipe) {
+        const recipeContext = `[Discussing recipe: "${currentRecipe.title}"
+Prep: ${currentRecipe.prepTime} min, Cook: ${currentRecipe.cookTime} min, Calories: ${currentRecipe.calories}
+Ingredients: ${currentRecipe.ingredients.map((i: { name: string; quantity?: number; unit?: string }) => `${i.quantity || ''} ${i.unit || ''} ${i.name}`.trim()).join(', ')}
+Steps: ${currentRecipe.steps.join(' → ')}]
+
+${userContent || 'Tell me more about this recipe.'}`;
+        contextText = recipeContext;
+      }
+
+      // Add current user message (with images if any)
+      if (currentImages.length > 0) {
+        const content: ClaudeContent[] = [];
+        for (const uri of currentImages) {
+          try {
+            const base64 = await imageUriToBase64(uri);
+            console.log('[Vision] Image loaded, base64 length:', base64.length, 'bytes');
+            content.push({
+              type: 'image',
+              source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
+            });
+          } catch (e) {
+            console.error('[Vision] Failed to load image:', uri, e);
+          }
+        }
+        content.push({ type: 'text', text: contextText || 'What can I make with this?' });
+        apiMessages.push({ role: 'user', content });
+      } else {
+        apiMessages.push({ role: 'user', content: contextText });
+      }
+
+      // Debug: Log what's being sent
+      console.log('[Vision] Sending', apiMessages.length, 'messages to Claude');
+      const lastMsg = apiMessages[apiMessages.length - 1];
+      if (Array.isArray(lastMsg.content)) {
+        console.log('[Vision] Last message has', lastMsg.content.length, 'content blocks');
+        lastMsg.content.forEach((block, i) => {
+          if (block.type === 'image') {
+            console.log(`[Vision] Block ${i}: image, data length: ${block.source.data.length}`);
+          } else {
+            console.log(`[Vision] Block ${i}: text = "${block.text.substring(0, 50)}..."`);
+          }
+        });
+      }
+
+      // Track recipe titles as they appear for early image generation
+      let detectedRecipes: string[] = [];
+      let imageGenerationStarted = false;
+      let imagePromises: Promise<{ title: string; image: string }>[] = [];
+
+      // Call Claude API with streaming
+      const fullResponse = await callClaudeAPI(apiMessages, (streamedText) => {
+        // Try to detect recipe titles early for parallel image generation
+        if (!imageGenerationStarted) {
+          const titleMatches = streamedText.match(/"title":\s*"([^"]+)"/g);
+          if (titleMatches && titleMatches.length > 0) {
+            const newTitles = titleMatches
+              .map(m => m.match(/"title":\s*"([^"]+)"/)?.[1])
+              .filter((t): t is string => !!t && !detectedRecipes.includes(t));
+
+            if (newTitles.length > 0) {
+              detectedRecipes.push(...newTitles);
+              // Start generating images immediately for detected titles
+              newTitles.forEach(title => {
+                imagePromises.push(
+                  generateRecipeImage(title).then(image => ({ title, image: image || '' }))
+                );
+              });
+              imageGenerationStarted = true;
+            }
+          }
+        }
+
+        // Check if this is a non-recipe response (no JSON block detected)
+        const hasJson = streamedText.includes('```json');
+        if (!hasJson && streamedText.length > 0) {
+          // Show streaming text for non-recipe responses
+          setMessages((prev) => {
+            const updated = [...prev];
+            const idx = updated.findIndex((m) => m.id === assistantId);
+            if (idx !== -1) {
+              updated[idx] = {
+                ...updated[idx],
+                content: streamedText,
+                isThinking: false,
+              };
+            }
+            return updated;
+          });
+        }
+        // For recipe responses, keep showing thinking dots (isThinking: true)
+      });
+
+      // After streaming completes, check for recipe or grocery JSON
+      const parsed = parseAIResponse(fullResponse);
+
+      if (parsed && parsed.recipes && parsed.recipes.length > 0) {
+        // Wait for all image generations to complete
+        const imageResults = await Promise.all(imagePromises);
+        const imageMap = new Map(imageResults.map(r => [r.title, r.image]));
+
+        // Map images to recipes (some might have been generated, some might not)
+        const recipesWithImages = await Promise.all(
+          parsed.recipes.map(async (recipe) => {
+            // Check if we already have the image from early generation
+            let image = imageMap.get(recipe.title);
+            if (!image) {
+              // Generate image if not already done
+              image = await generateRecipeImage(recipe.title) || '';
+            }
+            return { ...recipe, image };
+          })
+        );
+
+        // Show cards with images - directly from thinking to final result
+        setMessages((prev) => {
+          const updated = [...prev];
+          const idx = updated.findIndex((m) => m.id === assistantId);
+          if (idx !== -1) {
+            updated[idx] = {
+              ...updated[idx],
+              content: parsed.message,
+              recipes: recipesWithImages,
+              isThinking: false,
+            };
+          }
+          return updated;
+        });
+      } else if (parsed && parsed.grocery && parsed.grocery.length > 0) {
+        // Show grocery suggestion card
+        setMessages((prev) => {
+          const updated = [...prev];
+          const idx = updated.findIndex((m) => m.id === assistantId);
+          if (idx !== -1) {
+            updated[idx] = {
+              ...updated[idx],
+              content: parsed.message,
+              grocery: parsed.grocery,
+              groceryConfirmed: false,
+              isThinking: false,
+            };
+          }
+          return updated;
+        });
+      } else {
+        // Parsing failed or no recipes/grocery - show the response without JSON block
+        let fallbackContent = fullResponse;
+        const jsonMatch = fullResponse.match(/```json[\s\S]*?```/);
+        if (jsonMatch) {
+          fallbackContent = fullResponse.replace(jsonMatch[0], '').trim();
+        }
+        setMessages((prev) => {
+          const updated = [...prev];
+          const idx = updated.findIndex((m) => m.id === assistantId);
+          if (idx !== -1) {
+            updated[idx] = {
+              ...updated[idx],
+              content: fallbackContent || '',
+              isThinking: false,
+            };
+          }
+          return updated;
+        });
+      }
+    } catch (error) {
+      console.error('Claude API error:', error);
+      // Update with error message
+      setMessages((prev) => {
+        const updated = [...prev];
+        const idx = updated.findIndex((m) => m.id === assistantId);
+        if (idx !== -1) {
+          updated[idx] = {
+            ...updated[idx],
+            content: "Sorry, I couldn't process your request. Please try again.",
+            isThinking: false,
+          };
+        }
+        return updated;
+      });
+    }
+  }, [hasContent, hasImages, inputText, selectedImages, messages]);
+
+  const handleRecipePress = useCallback((recipe: AIRecipe) => {
+    // Convert AIRecipe to Recipe type for navigation
+    const fullRecipe: Recipe = {
+      id: recipe.id,
+      title: recipe.title,
+      image: recipe.image,
+      difficulty: recipe.difficulty,
+      prepTime: recipe.prepTime,
+      cookTime: recipe.cookTime,
+      calories: recipe.calories,
+      rating: 4.5,
+      ingredients: recipe.ingredients,
+      steps: recipe.steps,
+    };
+    navigation.navigate('AIRecipeDetail', { recipe: fullRecipe });
+  }, [navigation]);
+
+  const handleGroceryConfirm = useCallback(async (messageId: string, groceryItems: AIGroceryItem[]) => {
+    // Add items to grocery list
+    await addMultipleToGrocery(
+      groceryItems.map(item => ({
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit,
+      }))
+    );
+
+    // Mark as confirmed (permanent)
+    setConfirmedGroceryIds(prev => new Set(prev).add(messageId));
+
+    // Show toast notification
+    showToast({
+      title: 'Added to Grocery List',
+      subtitle: `${groceryItems.length} items`,
+      icon: 'check',
+    });
+  }, [addMultipleToGrocery, showToast]);
+
+  // Open grocery review modal
+  const handleOpenGroceryReview = useCallback((messageId: string, groceryItems: AIGroceryItem[]) => {
+    setGroceryReviewMessageId(messageId);
+    setGroceryReviewItems([...groceryItems]);
+    setGroceryReviewVisible(true);
+  }, []);
+
+  // Remove item from review list and update message's grocery array
+  const handleRemoveGroceryReviewItem = useCallback((index: number) => {
+    setGroceryReviewItems((prev) => prev.filter((_, i) => i !== index));
+
+    // Also update the message's grocery array so card count updates
+    if (groceryReviewMessageId) {
+      setMessages((prevMessages) => {
+        const updated = [...prevMessages];
+        const msgIdx = updated.findIndex((m) => m.id === groceryReviewMessageId);
+        if (msgIdx !== -1 && updated[msgIdx].grocery) {
+          updated[msgIdx] = {
+            ...updated[msgIdx],
+            grocery: updated[msgIdx].grocery!.filter((_, i) => i !== index),
+          };
+        }
+        return updated;
+      });
+    }
+  }, [groceryReviewMessageId]);
+
+  // Confirm from review modal (receives items from bottom sheet)
+  const handleConfirmFromReview = useCallback(async (items: AIGroceryItem[]) => {
+    if (!groceryReviewMessageId || items.length === 0) return;
+
+    await handleGroceryConfirm(groceryReviewMessageId, items);
+    setGroceryReviewVisible(false);
+    setGroceryReviewItems([]);
+    setGroceryReviewMessageId(null);
+  }, [groceryReviewMessageId, handleGroceryConfirm]);
+
+  // Close review modal
+  const handleCloseGroceryReview = useCallback(() => {
+    setGroceryReviewVisible(false);
+    setGroceryReviewItems([]);
+    setGroceryReviewMessageId(null);
+  }, []);
+
+  const renderMessage = useCallback(({ item, index }: { item: ChatMessage; index: number }) => {
+    const isUser = item.role === 'user';
+    const isBottomMost = index === 0;
+
+    if (item.isThinking) {
+      return (
+        <View style={[styles.messageRow, isBottomMost && keyboardHeight > 0 && styles.messageRowBottomTight]}>
+          <View style={styles.thinkingBubble}>
+            <ThinkingDots />
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View
+        style={[
+          styles.messageRow,
+          isUser && styles.messageRowUser,
+          isBottomMost && keyboardHeight > 0 && styles.messageRowBottomTight,
+        ]}
+      >
+        {/* Attached media in message */}
+        {(item.images?.length || item.contextRecipe) && (
+          item.images?.length ? (
+            // Has photos: show all as uniform images (recipe image + photos)
+            <View style={styles.messageMediaContainer}>
+              {item.contextRecipe && (
+                <Image
+                  source={item.contextRecipe.localImage || { uri: item.contextRecipe.image }}
+                  style={styles.messageMediaImage}
+                />
+              )}
+              {item.images.map((uri, index) => (
+                <Image key={index} source={{ uri }} style={styles.messageMediaImage} />
+              ))}
+            </View>
+          ) : (
+            // Only recipe, no photos: show full card with title
+            item.contextRecipe && (
+              <View style={styles.messageRecipeCard}>
+                <Image
+                  source={item.contextRecipe.localImage || { uri: item.contextRecipe.image }}
+                  style={styles.messageRecipeCardImage}
+                />
+                <Text style={styles.messageRecipeCardTitle} numberOfLines={2}>{item.contextRecipe.title}</Text>
+              </View>
+            )
+          )
+        )}
+        {item.content.length > 0 && (
+          isUser ? (
+            <View style={[styles.messageBubble, styles.userBubble]}>
+              <Text style={[styles.messageText, styles.userText]}>{item.content}</Text>
+            </View>
+          ) : (
+            <View style={styles.aiMarkdownContainer}>
+              <Markdown style={aiMarkdownStyles} onLinkPress={handleMarkdownLinkPress}>
+                {item.content}
+              </Markdown>
+            </View>
+          )
+        )}
+        {/* Recipe cards */}
+        {item.recipes && item.recipes.length > 0 && (
+          <View style={styles.recipeCardsGrid}>
+            {item.recipes.map((recipe) => (
+              <AIRecipeCard
+                key={recipe.id}
+                recipe={recipe}
+                onPress={() => handleRecipePress(recipe)}
+              />
+            ))}
+          </View>
+        )}
+        {/* Grocery suggestion card */}
+        {item.grocery && item.grocery.length > 0 && (() => {
+          const isConfirmed = confirmedGroceryIds.has(item.id);
+          return (
+            <TouchableOpacity
+              style={styles.groceryCard}
+              activeOpacity={0.9}
+              onPress={() => !isConfirmed && handleOpenGroceryReview(item.id, item.grocery!)}
+              disabled={isConfirmed}
+            >
+              <View style={styles.groceryItemsGrid}>
+                {/* Fixed 12 decorative emojis, 2 rows of 6 with staggered opacity */}
+                {DECORATIVE_EMOJIS.map((emoji, idx) => (
+                  <View key={idx} style={[styles.groceryItemChip, { opacity: DECORATIVE_OPACITIES[idx] }]}>
+                    <Text style={styles.groceryItemEmoji}>{emoji}</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.groceryCardFooter}>
+                <View style={styles.groceryCardFooterText}>
+                  <Text style={styles.groceryCardTitle}>{item.grocery.length} items to buy</Text>
+                  <Text style={styles.groceryCardSubtitle}>Tap to review</Text>
+                </View>
+                {isConfirmed ? (
+                  <View style={styles.groceryConfirmBtn}>
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView name="checkmark" size={18} tintColor="#FFF" weight="semibold" />
+                    ) : (
+                      <Text style={styles.groceryConfirmBtnText}>✓</Text>
+                    )}
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.groceryConfirmBtn}
+                    onPress={() => handleGroceryConfirm(item.id, item.grocery!)}
+                  >
+                    <Text style={styles.groceryConfirmBtnText}>Confirm</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        })()}
+      </View>
+    );
+  }, [handleRecipePress, handleOpenGroceryReview, handleGroceryConfirm, handleMarkdownLinkPress, keyboardHeight, confirmedGroceryIds]);
+
+  const headerTotalHeight = HEADER_HEIGHT + insets.top;
+  const headerBlurHeight = headerTotalHeight + GRADIENT_EXTRA;
+
+  const inputAreaBottomPadding =
+    Platform.OS === 'ios' && keyboardHeight > 0 ? 12 : Math.max(insets.bottom, 12);
+  const scrollExtraPadding = Platform.OS === 'ios' && keyboardHeight > 0 ? 0 : 20;
+
+  // Bottom section height for chat padding (input box height + safe area)
+  // Base: paddingTop(12) + input + marginBottom(8) + bottomRow(32) + paddingBottom(8) + inputArea paddingTop(8) + extra
+  const clampedInputHeight = Math.min(Math.max(24, inputHeight), 100);
+  const bottomOverlayEstimate = 12 + clampedInputHeight + 8 + 32 + 8 + 8 + inputAreaBottomPadding;
+  const bottomOverlayHeight = bottomContentHeight || bottomOverlayEstimate;
+  const bottomPadding = bottomOverlayHeight + scrollExtraPadding + keyboardHeight;
+
+  return (
+    <View style={styles.container}>
+      {/* Chat Area - full screen with padding for header and bottom */}
+      <View style={styles.chatArea}>
+        {isEmptyState ? (
+          <View style={[styles.emptyContainer, { paddingTop: headerTotalHeight, paddingBottom: bottomPadding }]}>
+            {/* Empty state - just space for suggestions to sit at bottom */}
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={invertedMessages}
+            inverted
+            keyExtractor={(item) => item.id}
+            renderItem={renderMessage}
+            contentContainerStyle={[
+              styles.messagesList,
+              {
+                flexGrow: 1,
+                justifyContent: 'flex-end',
+                paddingTop: bottomPadding,
+                paddingBottom: headerTotalHeight + Spacing.md
+              }
+            ]}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
+
+      {/* Mask behind soft keyboard (for transparent keyboards) */}
+      {Platform.OS === 'ios' ? (
+        <View
+          pointerEvents="none"
+          style={[styles.keyboardMask, { height: keyboardHeight }]}
+        />
+      ) : null}
+
+      {/* Bottom Section - positioned at bottom with progressive blur */}
+      <KeyboardAvoidingView
+        style={styles.bottomSection}
+        behavior={Platform.OS === 'ios' ? 'position' : undefined}
+        keyboardVerticalOffset={0}
+        pointerEvents="box-none"
+      >
+          {/* Progressive blur background - extends upward */}
+          <View style={styles.bottomBlurWrapper} pointerEvents="none">
+            <MaskedView
+              maskElement={
+                <LinearGradient
+                  locations={bottomMaskLocations}
+                  colors={bottomMaskColors}
+                  style={StyleSheet.absoluteFill}
+                />
+              }
+              style={StyleSheet.absoluteFill}
+            >
+              <LinearGradient
+                colors={
+                  Platform.OS === 'ios'
+                    ? ['rgba(242,242,247,0.2)', 'rgba(242,242,247,1)']
+                    : ['rgba(242,242,247,0.85)', 'rgba(242,242,247,0.98)']
+                }
+                style={StyleSheet.absoluteFill}
+              />
+              <BlurView
+                intensity={Platform.OS === 'ios' ? 40 : 80}
+                tint={Platform.OS === 'ios' ? 'systemChromeMaterialLight' : 'light'}
+                style={StyleSheet.absoluteFill}
+              />
+            </MaskedView>
+          </View>
+
+          {/* Content */}
+          <View style={styles.bottomContent} onLayout={handleBottomContentLayout}>
+            {/* Input Box */}
+            <View style={[styles.inputArea, { paddingBottom: inputAreaBottomPadding }]}>
+              <View style={styles.inputContainer}>
+                {/* Attached media row - recipe card and photos side by side */}
+                {(hasRecipe || hasImages) && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.attachedMediaRow}
+                  >
+                    {/* Recipe Card */}
+                    {hasRecipe && attachedRecipe && (
+                      <TouchableOpacity
+                        style={styles.attachedRecipeCard}
+                        onLongPress={() => setAttachedRecipe(null)}
+                        activeOpacity={0.9}
+                      >
+                        <Image
+                          source={attachedRecipe.localImage || { uri: attachedRecipe.image }}
+                          style={styles.attachedRecipeCardImage}
+                        />
+                        <Text style={styles.attachedRecipeCardTitle} numberOfLines={2}>{attachedRecipe.title}</Text>
+                      </TouchableOpacity>
+                    )}
+                    {/* Selected Images */}
+                    {selectedImages.map((uri, i) => (
+                      <TouchableOpacity
+                        key={i}
+                        style={styles.selectedImageBox}
+                        onLongPress={() => handleRemoveImage(uri)}
+                        activeOpacity={0.9}
+                      >
+                        <Image source={{ uri }} style={styles.selectedImg} />
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+
+                {/* Text Input - full width on top */}
+                <TextInput
+                  ref={inputRef}
+                  style={styles.input}
+                  placeholder={t('ai.placeholder')}
+                  placeholderTextColor="#A0A0A5"
+                  value={inputText}
+                  onChangeText={setInputText}
+                  multiline
+                  textAlignVertical="top"
+                  onContentSizeChange={(e) => {
+                    setInputHeight(e.nativeEvent.contentSize.height);
+                  }}
+                />
+
+                {/* Bottom row: camera left, send right */}
+                <View style={styles.inputBottomRow}>
+                  <TouchableOpacity
+                    style={styles.addMediaBtn}
+                    onPress={handleCameraPress}
+                    activeOpacity={0.6}
+                  >
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView
+                        name="camera"
+                        size={20}
+                        tintColor="#BCBDBD"
+                        weight="medium"
+                      />
+                    ) : (
+                      <Camera size={20} color="#BCBDBD" weight="bold" />
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.sendBtn, !hasContent && styles.sendBtnDisabled]}
+                    onPress={handleSend}
+                    activeOpacity={0.7}
+                    disabled={!hasContent}
+                  >
+                    {Platform.OS === 'ios' ? (
+                      <SymbolView name="arrow.up" size={16} tintColor={hasContent ? "#FFF" : "#B4B5B5"} weight="semibold" />
+                    ) : (
+                      <PaperPlaneTilt size={16} color={hasContent ? "#FFF" : "#B4B5B5"} weight="fill" />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </View>
+      </KeyboardAvoidingView>
+
+      {/* Header overlay with progressive blur */}
+      <View style={[styles.headerWrapper, { height: headerTotalHeight }]}>
+        <View style={[styles.headerBlurWrapper, { height: headerBlurHeight }]}>
+          <MaskedView
+            maskElement={
+              <LinearGradient
+                locations={headerMaskLocations}
+                colors={headerMaskColors}
+                style={StyleSheet.absoluteFill}
+              />
+            }
+            style={StyleSheet.absoluteFill}
+          >
+            <LinearGradient
+              colors={['rgba(242,242,247,1)', 'rgba(242,242,247,0.2)']}
+              style={StyleSheet.absoluteFill}
+            />
+            <BlurView
+              intensity={Platform.OS === 'ios' ? 40 : 80}
+              tint={Platform.OS === 'ios' ? 'systemChromeMaterialLight' : 'light'}
+              style={StyleSheet.absoluteFill}
+            />
+          </MaskedView>
+        </View>
+        <View style={[styles.header, { marginTop: insets.top, height: HEADER_HEIGHT }]}>
+          <TouchableOpacity
+            onPress={handleClose}
+            style={styles.closeButton}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            {Platform.OS === 'ios' ? (
+              <SymbolView name="xmark" size={17} tintColor={Colors.text} weight="medium" />
+            ) : (
+              <X size={17} color={Colors.text} weight="bold" />
+            )}
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>{t('ai.modalTitle')}</Text>
+          <View style={styles.headerSpacer} />
+        </View>
+      </View>
+
+      {/* Grocery Review Bottom Sheet */}
+      <GroceryReviewBottomSheet
+        isVisible={groceryReviewVisible}
+        items={groceryReviewItems}
+        onClose={handleCloseGroceryReview}
+        onConfirm={handleConfirmFromReview}
+        onRemoveItem={handleRemoveGroceryReviewItem}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  headerWrapper: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    overflow: 'visible',
+  },
+  headerBlurWrapper: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    zIndex: 2,
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '600',
+    color: Colors.text,
+    letterSpacing: -0.3,
+    textAlign: 'center',
+  },
+  headerSpacer: {
+    width: 32,
+  },
+  keyboardView: {
+    flex: 1,
+  },
+  chatArea: {
+    flex: 1,
+  },
+  emptyContainer: {
+    flex: 1,
+  },
+  messagesList: {
+    paddingHorizontal: Spacing.md,
+    paddingBottom: GRADIENT_EXTRA + Spacing.md,
+  },
+  messageRow: {
+    marginBottom: 12,
+    alignItems: 'flex-start',
+  },
+  messageRowBottomTight: {
+    marginBottom: 6,
+  },
+  messageRowUser: {
+    alignItems: 'flex-end',
+  },
+  // Message media container - images and recipe card stacked horizontally
+  messageMediaContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  messageMediaImage: {
+    width: 80,
+    height: 80,
+    borderRadius: 12,
+  },
+  // In-message recipe card - horizontal mini card (image left, title right)
+  messageRecipeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 6,
+    height: 52,
+    marginBottom: 6,
+  },
+  messageRecipeCardImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 6,
+  },
+  messageRecipeCardTitle: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: Colors.text,
+    marginLeft: 8,
+    marginRight: 6,
+    lineHeight: 14,
+  },
+  messageBubble: {
+    maxWidth: SCREEN_WIDTH * 0.75,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 22,
+  },
+  userBubble: {
+    backgroundColor: Colors.text,
+    borderBottomRightRadius: 8,
+  },
+  aiBubble: {
+    backgroundColor: Colors.surface,
+    borderBottomLeftRadius: 8,
+  },
+  messageText: {
+    fontSize: 16,
+    lineHeight: 22,
+    color: Colors.text,
+  },
+  aiMarkdownContainer: {
+    maxWidth: SCREEN_WIDTH * 0.9,
+  },
+  userText: {
+    color: '#FFF',
+  },
+  thinkingBubble: {
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderRadius: 22,
+    borderBottomLeftRadius: 8,
+  },
+  thinkingDots: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#A0A0A5',
+  },
+  bottomSection: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 5,
+  },
+  bottomBlurWrapper: {
+    position: 'absolute',
+    top: -GRADIENT_EXTRA,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  bottomContent: {
+    position: 'relative',
+    zIndex: 1,
+  },
+  keyboardMask: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#F2F2F7',
+    zIndex: 4,
+  },
+  // Attached media row - recipe card and photos side by side
+  attachedMediaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 8,
+  },
+  // Attached recipe card - horizontal mini card (image left, title right)
+  attachedRecipeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F2F2',
+    borderRadius: 10,
+    padding: 6,
+    height: 52,
+  },
+  attachedRecipeCardImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 6,
+  },
+  attachedRecipeCardTitle: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: Colors.text,
+    marginLeft: 8,
+    marginRight: 6,
+    lineHeight: 14,
+  },
+  selectedImagesRow: {
+    paddingHorizontal: Spacing.md,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  selectedImagesRowInner: {
+    paddingBottom: 8,
+    gap: 8,
+  },
+  selectedImageBox: {
+    position: 'relative',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  selectedImg: {
+    width: 52,
+    height: 52,
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.background,
+  },
+  inputArea: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: 8,
+  },
+  inputContainer: {
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
+    paddingHorizontal: 12,
+  },
+  input: {
+    fontSize: 16,
+    color: Colors.text,
+    paddingHorizontal: 4,
+    paddingTop: 0,
+    paddingBottom: 0,
+    marginBottom: 8,
+    minHeight: 24,
+    maxHeight: 100,
+    lineHeight: 20,
+  },
+  inputBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  addMediaBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendBtnDisabled: {
+    backgroundColor: '#F2F2F7',
+  },
+  // Recipe card styles
+  recipeCardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 12,
+    gap: 12,
+  },
+  recipeCard: {
+    width: RECIPE_CARD_WIDTH,
+    height: RECIPE_CARD_HEIGHT,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: Colors.surface,
+  },
+  recipeCardImage: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+  },
+  recipeCardPlaceholder: {
+    width: '100%',
+    height: '100%',
+    position: 'absolute',
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recipeCardPlaceholderText: {
+    fontSize: 48,
+  },
+  recipeCardGradient: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '60%',
+  },
+  recipeCardContent: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: 12,
+  },
+  recipeCardTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFF',
+    marginBottom: 6,
+    lineHeight: 18,
+  },
+  recipeCardMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  difficultyContainer: {
+    flexDirection: 'row',
+    gap: 3,
+  },
+  difficultyCapsule: {
+    width: 3,
+    height: 8,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+  },
+  difficultyCapsuleActive: {
+    backgroundColor: 'rgba(255,255,255,0.9)',
+  },
+  recipeCardTime: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.9)',
+  },
+  recipeCardBorder: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+  },
+  // Grocery card styles
+  groceryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingTop: 16,
+    paddingBottom: 14,
+    marginTop: 12,
+    width: '100%',
+  },
+  groceryItemsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  groceryItemChip: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#F2F2F7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groceryItemEmoji: {
+    fontSize: 24,
+  },
+  groceryCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  groceryCardTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: Colors.text,
+  },
+  groceryCardSubtitle: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  groceryConfirmBtn: {
+    backgroundColor: Colors.text,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
+    minWidth: 100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groceryConfirmBtnText: {
+    color: '#FFF',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  groceryConfirmedBadge: {
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  groceryConfirmedText: {
+    color: '#4CAF50',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  groceryCheckmarkText: {
+    color: '#4CAF50',
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  groceryCardFooterText: {
+    flex: 1,
+  },
+});

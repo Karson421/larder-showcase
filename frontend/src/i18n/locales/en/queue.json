@@ -1,0 +1,12 @@
+{
+  "title": "Queue",
+  "upcoming": "Upcoming",
+  "past": "Past",
+  "empty": {
+    "upcomingTitle": "Nothing planned",
+    "upcomingSubtitle": "Save recipes to cook later",
+    "pastTitle": "No past items",
+    "pastSubtitle": "Completed recipes will appear here"
+  },
+  "browseRecipes": "Browse Recipes"
+}

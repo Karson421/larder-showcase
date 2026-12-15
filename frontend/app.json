@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "Larder Showcase",
+    "slug": "larder-showcase",
+    "scheme": "larder",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.example.lardershowcase",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Permission to access camera to recognize gestures, allowing control of step switching and timers during cooking.",
+        "NSMicrophoneUsageDescription": "Permission to access microphone to enable voice commands for controlling cooking steps.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": true,
+      "package": "com.larder.app",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-video",
+      "expo-font",
+      "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permission to access camera to recognize gestures, allowing control of step switching and timers during cooking."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Permission to access microphone to enable voice commands for controlling cooking steps."
+        }
+      ]
+    ]
+  }
+}

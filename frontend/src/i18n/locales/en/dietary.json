@@ -1,0 +1,42 @@
+{
+  "title": "Dietary Preferences",
+  "preferences": {
+    "vegetarian": "Vegetarian",
+    "keto": "Keto",
+    "pescatarian": "Pescatarian",
+    "vegan": "Vegan",
+    "muslim": "Halal",
+    "balanced": "Balanced"
+  },
+  "allergies": {
+    "title": "Allergies",
+    "gluten": "Gluten",
+    "shellfish": "Shellfish",
+    "peanut": "Peanut",
+    "soy": "Soy",
+    "dairy": "Dairy",
+    "treeNuts": "Tree Nuts",
+    "eggs": "Eggs"
+  },
+  "descriptions": {
+    "vegetarian": "No meat or seafood, but allows dairy and eggs",
+    "keto": "Low carbohydrate, high fat diet",
+    "pescatarian": "No meat, but allows seafood, dairy and eggs",
+    "vegan": "No animal products",
+    "muslim": "Following Islamic dietary guidelines",
+    "balanced": "Balanced intake of all nutrients"
+  },
+  "selectPreferences": "Select your dietary preferences",
+  "selectAllergies": "Select your allergies",
+  "noPreferences": "No dietary preferences set",
+  "noAllergies": "No allergies",
+  "dailyTarget": "Daily target",
+  "customValue": "Custom",
+  "calorieHelper": "Used for meal plan suggestions",
+  "allergenWarning": "Please double-check ingredients",
+  "labels": {
+    "preference": "Preference",
+    "calories": "Calories",
+    "allergens": "Allergens"
+  }
+}

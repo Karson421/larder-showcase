@@ -1,0 +1,848 @@
+import React, { useRef, useState, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+} from 'react-native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Reanimated, { SharedValue, useAnimatedStyle, runOnJS } from 'react-native-reanimated';
+import { Trash } from 'phosphor-react-native';
+import { SymbolView } from 'expo-symbols';
+import { useTranslation } from 'react-i18next';
+import { Colors, Spacing, BorderRadius, Typography } from '../constants';
+import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { useBlurTabBarHeight } from '../navigation/BlurTabBar';
+import { ClearGroceryBottomSheet } from '../components/ClearGroceryBottomSheet';
+import { useGrocery } from '../context/GroceryContext';
+import { getIngredientEmoji } from '../utils/ingredientEmoji';
+import { standardizeIngredientName } from '../utils/ingredientStandardizer';
+import type { GroceryItem, RootTabParamList } from '../types';
+import { hasPendingGroceryQueue, syncGroceryQueue } from '../services/grocerySync';
+import { getAuthTokenAsync } from '../services/session';
+
+// 单位转换函数
+// 将各种单位转换为标准单位：g（重量）、ml（体积）、piece（计数）
+function convertToStandardUnit(quantity: number, unit: string | undefined): { quantity: number; unit: string } {
+  if (!unit) {
+    return { quantity, unit: '' };
+  }
+
+  const normalizedUnit = unit.toLowerCase().trim();
+
+  switch (normalizedUnit) {
+    // ========== 体积单位 -> ml ==========
+    case 'cup':
+    case 'cups':
+      // 1 cup = 240 ml
+      return { quantity: quantity * 240, unit: 'ml' };
+
+    case 'tbsp':
+    case 'tablespoon':
+    case 'tablespoons':
+      // 1 tbsp = 15 ml
+      return { quantity: quantity * 15, unit: 'ml' };
+
+    case 'tsp':
+    case 'teaspoon':
+    case 'teaspoons':
+      // 1 tsp = 5 ml
+      return { quantity: quantity * 5, unit: 'ml' };
+
+    case 'ml':
+    case 'milliliter':
+    case 'milliliters':
+    case 'l':
+    case 'liter':
+    case 'liters':
+      // 体积单位统一为 ml
+      if (normalizedUnit === 'l' || normalizedUnit === 'liter' || normalizedUnit === 'liters') {
+        return { quantity: quantity * 1000, unit: 'ml' };
+      }
+      return { quantity, unit: 'ml' };
+
+    case 'fl oz':
+    case 'fl. oz':
+    case 'floz':
+    case 'fluid ounce':
+    case 'fluid ounces':
+      // 1 fl oz = 29.57 ml
+      return { quantity: quantity * 29.57, unit: 'ml' };
+
+    case 'pt':
+    case 'pint':
+    case 'pints':
+      // 1 pint = 473.18 ml
+      return { quantity: quantity * 473.18, unit: 'ml' };
+
+    case 'qt':
+    case 'quart':
+    case 'quarts':
+      // 1 quart = 946.35 ml
+      return { quantity: quantity * 946.35, unit: 'ml' };
+
+    case 'gal':
+    case 'gallon':
+    case 'gallons':
+      // 1 gallon = 3785.41 ml
+      return { quantity: quantity * 3785.41, unit: 'ml' };
+
+    case 'pinch':
+    case 'pinches':
+      // 一小撮，约 0.5 ml
+      return { quantity: quantity * 0.5, unit: 'ml' };
+
+    case 'dash':
+    case 'dashes':
+      // 几滴，约 0.6 ml
+      return { quantity: quantity * 0.6, unit: 'ml' };
+
+    case 'drop':
+    case 'drops':
+      // 1 drop ≈ 0.05 ml
+      return { quantity: quantity * 0.05, unit: 'ml' };
+
+    // ========== 重量单位 -> g ==========
+    case 'g':
+    case 'gram':
+    case 'grams':
+    case 'kg':
+    case 'kilogram':
+    case 'kilograms':
+      // 重量单位保持不变，但统一为 g
+      if (normalizedUnit === 'kg' || normalizedUnit === 'kilogram' || normalizedUnit === 'kilograms') {
+        return { quantity: quantity * 1000, unit: 'g' };
+      }
+      return { quantity, unit: 'g' };
+
+    case 'oz':
+    case 'ounce':
+    case 'ounces':
+      // 1 oz = 28.35 g
+      return { quantity: quantity * 28.35, unit: 'g' };
+
+    case 'lb':
+    case 'lbs':
+    case 'pound':
+    case 'pounds':
+      // 1 lb = 453.59 g
+      return { quantity: quantity * 453.59, unit: 'g' };
+
+    // ========== 计数单位 -> piece ==========
+    case 'piece':
+    case 'pieces':
+    case 'pcs':
+    case 'pc':
+      // 计数单位保持不变
+      return { quantity, unit: 'piece' };
+
+    case 'head':
+    case 'heads':
+      // 头（如卷心菜、生菜）
+      return { quantity, unit: 'piece' };
+
+    case 'clove':
+    case 'cloves':
+      // 瓣（如大蒜）
+      return { quantity, unit: 'piece' };
+
+    case 'stalk':
+    case 'stalks':
+      // 茎（如芹菜、韭菜）
+      return { quantity, unit: 'piece' };
+
+    case 'slice':
+    case 'slices':
+      // 片
+      return { quantity, unit: 'piece' };
+
+    case 'bunch':
+    case 'bunches':
+      // 束
+      return { quantity, unit: 'piece' };
+
+    case 'leaf':
+    case 'leaves':
+      // 叶
+      return { quantity, unit: 'piece' };
+
+    case 'can':
+    case 'cans':
+      // 罐
+      return { quantity, unit: 'piece' };
+
+    case 'package':
+    case 'packages':
+    case 'pack':
+    case 'packs':
+      // 包
+      return { quantity, unit: 'piece' };
+
+    case 'box':
+    case 'boxes':
+      // 盒
+      return { quantity, unit: 'piece' };
+
+    case 'bag':
+    case 'bags':
+      // 袋
+      return { quantity, unit: 'piece' };
+
+    case 'bottle':
+    case 'bottles':
+      // 瓶
+      return { quantity, unit: 'piece' };
+
+    case 'jar':
+    case 'jars':
+      // 罐（玻璃罐）
+      return { quantity, unit: 'piece' };
+
+    default:
+      // 未知单位，保持原样
+      return { quantity, unit };
+  }
+}
+
+// 格式化数量显示，最多保留两位小数
+function formatQuantity(quantity: number): string {
+  // 如果是整数，直接返回
+  if (Number.isInteger(quantity)) {
+    return quantity.toString();
+  }
+  // 保留最多两位小数，去除尾部的0
+  const formatted = quantity.toFixed(2);
+  return parseFloat(formatted).toString();
+}
+
+// 规范化食材名称（用于合并匹配）
+// 这个函数与 ingredientStandardizer 中的 normalizeKey 逻辑相同
+function normalizeIngredientKey(name: string): string {
+  let cleaned = name.toLowerCase().trim();
+
+  // 移除括号内容
+  cleaned = cleaned.replace(/\([^)]*\)/g, '');
+
+  // 移除常见前缀
+  cleaned = cleaned.replace(/^(additional|extra|optional|more|less|some|any|a\s+|an\s+)\s+/i, '');
+
+  // 移除 "for ..." 后缀
+  cleaned = cleaned.replace(/\s+for\s+.*$/i, '');
+
+  // 移除逗号后的描述
+  cleaned = cleaned.replace(/,\s*(diced|chopped|sliced|melted|drained|mashed|boneless|skinless|ground|finely|thinly|thickly|crushed|shredded|grated|cooked|raw|fresh|frozen|canned|peeled|seeded|cored|trimmed|cleaned|washed|whole|halved|quartered|cubed|julienned|matchstick|optional|for garnish|to taste|as needed|pieces?|chunks?|slices?|diced|minced|beaten|separated|softened|chilled|warmed|condensed|nonfat|double|single|top|bottom|cut\s+into|1-.*).*$/i, '');
+
+  // 移除末尾标点
+  cleaned = cleaned.replace(/[.,;:!?]+$/, '');
+
+  // 规范化空格
+  cleaned = cleaned.replace(/\s+/g, ' ');
+
+  // 简单复数处理
+  if (cleaned.endsWith('ies') && cleaned.length > 3) {
+    cleaned = cleaned.slice(0, -3) + 'y';
+  } else if (cleaned.endsWith('es') && cleaned.length > 3 && !cleaned.endsWith('ses') && !cleaned.endsWith('xes') && !cleaned.endsWith('zes')) {
+    cleaned = cleaned.slice(0, -2);
+  } else if (cleaned.endsWith('s') && !cleaned.endsWith('ss') && cleaned.length > 1) {
+    const uncountableNouns = ['rice', 'cheese', 'fish', 'bread', 'water', 'milk', 'sugar', 'salt', 'flour', 'butter', 'oil', 'vinegar', 'honey', 'yogurt', 'meat', 'chicken', 'beef', 'pork', 'lamb', 'turkey'];
+    if (!uncountableNouns.includes(cleaned)) {
+      cleaned = cleaned.slice(0, -1);
+    }
+  }
+
+  return cleaned.trim();
+}
+
+// 合并后的食材项类型
+interface MergedGroceryItem {
+  id: string; // 使用第一个原始项的 id 作为主 id
+  name: string; // 标准化后的名称
+  quantity?: number;
+  unit?: string;
+  isCompleted: boolean;
+  originalIds: string[]; // 所有被合并的原始项的 id
+  hasMultipleUnits: boolean; // 是否有多个不同的单位
+  unitGroups: Array<{ quantity: number; unit: string }>; // 按单位分组的数量列表
+}
+
+export function GroceryScreen() {
+  const { t } = useTranslation();
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
+  const headerHeight = useBlurHeaderHeight();
+  const tabBarHeight = useBlurTabBarHeight();
+  const { items, toggleItem, removeFromGrocery, clearGrocery, refreshItems, isLoading } = useGrocery();
+  const [isClearSheetVisible, setIsClearSheetVisible] = useState(false);
+  const swipeableRefs = useRef<Map<string, SwipeableMethods | null>>(new Map());
+  const openSwipeableId = useRef<string | null>(null);
+
+  // 当页面获得焦点时，先同步待处理的操作，然后刷新数据
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      const run = async () => {
+        try {
+          // 检查是否有待同步的操作
+          const pendingBeforeSync = await hasPendingGroceryQueue();
+          if (__DEV__) {
+            console.log('[GroceryScreen] pending queue before sync:', pendingBeforeSync);
+          }
+
+          if (pendingBeforeSync) {
+            // 获取 token 并同步队列
+            try {
+              const token = await getAuthTokenAsync();
+              if (token) {
+                await syncGroceryQueue({ token });
+                if (__DEV__) {
+                  const pendingAfterSync = await hasPendingGroceryQueue();
+                  console.log('[GroceryScreen] pending queue after sync:', pendingAfterSync);
+                }
+              } else {
+                if (__DEV__) {
+                  console.warn('[GroceryScreen] No token available, will retry later');
+                }
+              }
+            } catch (syncError) {
+              // 同步失败（可能是网络问题），但不影响显示本地数据
+              if (__DEV__) {
+                console.warn('[GroceryScreen] Sync failed (offline?), will use local data:', syncError);
+              }
+            }
+          }
+
+          if (!isActive) return;
+
+          // 刷新数据（会先显示本地数据，然后尝试同步服务器）
+          // 即使网络失败，也会保留本地数据
+          await refreshItems();
+        } catch (error) {
+          if (__DEV__) {
+            console.error('[GroceryScreen] Focus sync error:', error);
+          }
+          // 即使同步失败，也尝试刷新数据（会使用本地数据）
+          if (isActive) {
+            try {
+              await refreshItems();
+            } catch (refreshError) {
+              if (__DEV__) {
+                console.error('[GroceryScreen] Refresh also failed:', refreshError);
+              }
+              // 即使刷新失败，本地数据应该已经显示
+            }
+          }
+        }
+      };
+      void run();
+
+      return () => {
+        isActive = false;
+      };
+    }, [refreshItems])
+  );
+
+  // 合并重复食材的逻辑
+  const mergedItems = useMemo(() => {
+    const mergedMap = new Map<string, MergedGroceryItem>();
+
+    // if (__DEV__) {
+    //   console.log(`[合并] 开始处理 ${items.length} 个食材项`);
+    // }
+
+    items.forEach((item) => {
+      const standardizedName = standardizeIngredientName(item.name, true);
+      // 使用标准化名称的规范化 key 作为合并依据
+      // 这样即使原始名称不同（如 "double cream" 和 "sour cream"），只要标准化后是同一个食材，就能合并
+      // 如果标准化名称与原始名称相同，则使用原始名称的规范化 key
+      const mergeKey = standardizedName !== item.name
+        ? normalizeIngredientKey(standardizedName)
+        : normalizeIngredientKey(item.name);
+
+      // 转换单位：cup/tsp/tbsp → ml，g 和 piece 保持不变
+      const converted = item.quantity != null && item.unit
+        ? convertToStandardUnit(item.quantity, item.unit)
+        : { quantity: item.quantity, unit: item.unit || '' };
+
+      // if (__DEV__) {
+      //   if (item.unit && converted.unit !== item.unit) {
+      //     console.log(`[单位转换] "${item.name}": ${item.quantity} ${item.unit} → ${converted.quantity} ${converted.unit}`);
+      //   }
+      //   console.log(`[合并] 原始: "${item.name}" -> 标准化: "${standardizedName}" -> 合并key: "${mergeKey}"`);
+      // }
+
+      if (mergedMap.has(mergeKey)) {
+        const existing = mergedMap.get(mergeKey)!;
+
+        // if (__DEV__) {
+        //   console.log(`[合并] ✅ 找到重复项！合并 "${item.name}" (数量: ${converted.quantity} ${converted.unit || ''}) 到 "${existing.name}" (当前数量: ${existing.quantity} ${existing.unit || ''})`);
+        // }
+
+        // 如果标准化名称更好（不是原始名称），更新显示名称
+        if (standardizedName !== item.name) {
+          existing.name = standardizedName;
+        }
+
+        // 检查单位是否相同（使用转换后的单位）
+        const sameUnit = existing.unit === converted.unit || (!existing.unit && !converted.unit);
+
+        if (sameUnit && existing.quantity != null && converted.quantity != null) {
+          // 单位相同，累加数量（使用转换后的数量）
+          const oldQuantity = existing.quantity;
+          // 如果 unitGroups 为空，先初始化（在累加之前）
+          if (existing.unitGroups.length === 0 && existing.quantity != null && existing.unit) {
+            existing.unitGroups.push({ quantity: existing.quantity, unit: existing.unit });
+          }
+          // 累加总数量（使用转换后的数量）
+          existing.quantity = existing.quantity + converted.quantity;
+          // 更新对应单位组的数量（使用转换后的单位）
+          const unitGroup = existing.unitGroups.find(g => g.unit === converted.unit || (!g.unit && !converted.unit));
+          if (unitGroup) {
+            unitGroup.quantity += converted.quantity;
+          } else if (converted.quantity != null && converted.unit) {
+            existing.unitGroups.push({ quantity: converted.quantity, unit: converted.unit });
+          }
+          // if (__DEV__) {
+          //   console.log(`[合并] 数量累加: ${oldQuantity} + ${converted.quantity} = ${existing.quantity}`);
+          // }
+        } else if (!sameUnit) {
+          // 单位不同，标记为有多个单位，但仍然合并在一起
+          existing.hasMultipleUnits = true;
+          // 如果 unitGroups 为空，先初始化现有单位
+          if (existing.unitGroups.length === 0 && existing.quantity != null && existing.unit) {
+            existing.unitGroups.push({ quantity: existing.quantity, unit: existing.unit });
+          }
+          // 将当前项的单位和数量添加到单位组中（使用转换后的单位）
+          if (converted.quantity != null && converted.unit) {
+            const existingGroup = existing.unitGroups.find(g => g.unit === converted.unit);
+            if (existingGroup) {
+              existingGroup.quantity += converted.quantity;
+            } else {
+              existing.unitGroups.push({ quantity: converted.quantity, unit: converted.unit });
+            }
+          }
+          // 更新主要显示的数量和单位（选择第一个或数量最大的，使用转换后的单位）
+          if (converted.quantity != null) {
+            if (existing.quantity == null || converted.quantity > existing.quantity) {
+              existing.quantity = converted.quantity;
+              existing.unit = converted.unit;
+            }
+          }
+          // if (__DEV__) {
+          //   console.log(`[合并] 单位不同但合并: "${converted.unit}" (${converted.quantity}) 与 "${existing.unit}" (${existing.quantity})`);
+          // }
+        } else if (converted.quantity != null && existing.quantity == null) {
+          // 如果现有项没有数量，使用当前项的数量（使用转换后的单位）
+          existing.quantity = converted.quantity;
+          existing.unit = converted.unit;
+          if (converted.quantity != null && converted.unit) {
+            existing.unitGroups.push({ quantity: converted.quantity, unit: converted.unit });
+          }
+        }
+
+        // 合并完成状态：只有当所有项都完成时，才显示为完成
+        // 如果任何一个项未完成，则显示未完成
+        existing.isCompleted = existing.isCompleted && item.isCompleted;
+
+        // 添加原始 id
+        existing.originalIds.push(item.id);
+      } else {
+        // 创建新的合并项
+        // 优先使用标准化名称，如果没有标准化则使用原始名称
+        const displayName = standardizedName !== item.name ? standardizedName : item.name;
+        // if (__DEV__) {
+        //   console.log(`[合并] ➕ 创建新项: "${displayName}" (key: "${mergeKey}")`);
+        // }
+        mergedMap.set(mergeKey, {
+          id: item.id,
+          name: displayName,
+          quantity: converted.quantity,
+          unit: converted.unit,
+          isCompleted: item.isCompleted,
+          originalIds: [item.id],
+          hasMultipleUnits: false,
+          unitGroups: converted.quantity != null && converted.unit
+            ? [{ quantity: converted.quantity, unit: converted.unit }]
+            : [],
+        });
+      }
+    });
+
+    // if (__DEV__) {
+    //   console.log(`[合并] 合并完成: ${items.length} 个原始项 -> ${mergedMap.size} 个合并项`);
+    //   mergedMap.forEach((value, key) => {
+    //     console.log(`[合并] "${key}": ${value.originalIds.length} 个原始项合并，单位组: ${JSON.stringify(value.unitGroups)}`);
+    //   });
+    // }
+
+    const result = Array.from(mergedMap.values());
+    if (__DEV__) {
+      console.log('[GroceryScreen] Merged result:', result.length, 'items');
+      if (result.length > 0) {
+        console.log('[GroceryScreen] First merged item:', JSON.stringify(result[0], null, 2));
+      }
+    }
+    return result;
+  }, [items]);
+
+  const handleTrashPress = useCallback(() => {
+    if (mergedItems.length > 0) {
+      setIsClearSheetVisible(true);
+    }
+  }, [mergedItems.length]);
+
+  const handleClearSheetClose = useCallback(() => {
+    setIsClearSheetVisible(false);
+  }, []);
+
+  const handleClearGrocery = useCallback(() => {
+    clearGrocery();
+  }, [clearGrocery]);
+
+  const closeAllSwipeables = (exceptId?: string) => {
+    swipeableRefs.current.forEach((ref, id) => {
+      if (id !== exceptId && ref) {
+        ref.close();
+      }
+    });
+    if (!exceptId) {
+      openSwipeableId.current = null;
+    }
+  };
+
+  const handleItemPress = (mergedItem: MergedGroceryItem) => {
+    if (openSwipeableId.current) {
+      closeAllSwipeables();
+      return;
+    }
+    // 切换所有被合并的原始项的状态
+    mergedItem.originalIds.forEach((originalId) => {
+      toggleItem(originalId);
+    });
+  };
+
+  const handleRemoveItem = (mergedItem: MergedGroceryItem) => {
+    // 删除所有被合并的原始项
+    mergedItem.originalIds.forEach((originalId) => {
+      removeFromGrocery(originalId);
+    });
+  };
+
+  const RightAction = ({ mergedItem, drag }: { mergedItem: MergedGroceryItem; drag: SharedValue<number> }) => {
+    const animatedStyle = useAnimatedStyle(() => ({
+      transform: [{ translateX: drag.value + 80 }],
+    }));
+
+    return (
+      <Reanimated.View style={[styles.deleteActionContainer, animatedStyle]}>
+        <TouchableOpacity
+          style={styles.deleteAction}
+          onPress={() => {
+            swipeableRefs.current.get(mergedItem.id)?.close();
+            handleRemoveItem(mergedItem);
+          }}
+        >
+          {Platform.OS === 'ios' ? (
+            <SymbolView name="trash.fill" size={22} tintColor={Colors.surface} />
+          ) : (
+            <Trash size={22} color={Colors.surface} weight="fill" />
+          )}
+        </TouchableOpacity>
+      </Reanimated.View>
+    );
+  };
+
+  const renderItem = ({ item, index }: { item: MergedGroceryItem; index: number }) => {
+    const emoji = getIngredientEmoji(item.name);
+    const isLast = index === mergedItems.length - 1;
+
+    const tapGesture = Gesture.Tap()
+      .onEnd(() => {
+        runOnJS(handleItemPress)(item);
+      });
+
+    // 格式化数量显示
+    let quantityText: string | undefined;
+    if (item.hasMultipleUnits && item.unitGroups.length > 0) {
+      // 有多个单位，显示所有单位信息
+      const unitTexts = item.unitGroups
+        .filter(g => g.quantity != null && g.unit)
+        .map(g => `${formatQuantity(g.quantity)} ${g.unit}`)
+        .join(' + ');
+      quantityText = unitTexts || `${item.quantity != null ? formatQuantity(item.quantity) : ''} ${item.unit} (${t('grocery.merged')})`;
+    } else if (item.quantity != null && item.unit) {
+      // 单一单位
+      quantityText = `${formatQuantity(item.quantity)} ${item.unit}`;
+    } else if (item.hasMultipleUnits) {
+      quantityText = `(${t('grocery.merged')})`;
+    }
+
+    return (
+      <ReanimatedSwipeable
+        ref={((ref: SwipeableMethods | null) => {
+          swipeableRefs.current.set(item.id, ref);
+        }) as unknown as React.RefObject<SwipeableMethods>}
+        renderRightActions={(_prog, drag) => <RightAction mergedItem={item} drag={drag} />}
+        onSwipeableWillOpen={() => {
+          closeAllSwipeables(item.id);
+          openSwipeableId.current = item.id;
+        }}
+        onSwipeableClose={() => {
+          if (openSwipeableId.current === item.id) {
+            openSwipeableId.current = null;
+          }
+        }}
+        overshootRight={false}
+        friction={2}
+        rightThreshold={40}
+      >
+        <GestureDetector gesture={tapGesture}>
+          <Reanimated.View style={styles.itemRow}>
+            <View style={styles.itemContent}>
+              <View style={styles.emojiContainer}>
+                <Text style={styles.itemEmoji}>{emoji || '🥣'}</Text>
+              </View>
+              <View style={styles.itemTextContainer}>
+                <Text
+                  style={[
+                    styles.itemName,
+                    item.isCompleted && styles.itemNameCompleted,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.name}
+                </Text>
+                {quantityText && (
+                  <Text style={[styles.itemQuantity, item.isCompleted && styles.itemQuantityCompleted]}>
+                    {quantityText}
+                  </Text>
+                )}
+              </View>
+              <View style={styles.checkButton}>
+                {Platform.OS === 'ios' ? (
+                  <SymbolView
+                    name={item.isCompleted ? 'checkmark.circle.fill' : 'circle'}
+                    size={24}
+                    tintColor={item.isCompleted ? Colors.text : '#CFCFCF'}
+                  />
+                ) : (
+                  <View style={[styles.checkCircle, item.isCompleted && styles.checkCircleCompleted]}>
+                    {item.isCompleted && <Text style={styles.checkMark}>✓</Text>}
+                  </View>
+                )}
+              </View>
+            </View>
+            {!isLast && <View style={styles.divider} />}
+          </Reanimated.View>
+        </GestureDetector>
+      </ReanimatedSwipeable>
+    );
+  };
+
+  const renderEmpty = () => (
+    <View style={styles.emptyState}>
+      <Text style={styles.emptyEmoji}>🛒</Text>
+      <Text style={styles.emptyTitle}>{t('grocery.empty.title')}</Text>
+      <Text style={styles.emptySubtitle}>
+        {t('grocery.empty.subtitle')}
+      </Text>
+      <TouchableOpacity
+        style={styles.emptyButton}
+        onPress={() => navigation.navigate('Planner')}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.emptyButtonText}>{t('grocery.empty.goToQueue')}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const handleListTouchStart = () => {
+    if (openSwipeableId.current) {
+      closeAllSwipeables();
+    }
+  };
+
+  const renderHeaderRight = () => {
+    if (mergedItems.length === 0) {
+      return null;
+    }
+
+    return (
+      <TouchableOpacity
+        onPress={handleTrashPress}
+        style={styles.headerButton}
+      >
+        {Platform.OS === 'ios' ? (
+          <SymbolView
+            name="trash"
+            size={22}
+            tintColor={Colors.text}
+          />
+        ) : (
+          <Trash
+            size={22}
+            color={Colors.text}
+          />
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  if (__DEV__) {
+    console.log('[GroceryScreen] Render - isLoading:', isLoading, 'items.length:', items.length, 'mergedItems.length:', mergedItems.length);
+  }
+
+  return (
+    <>
+      <BlurScreenWrapper title={t('navigation.tabs.groceries')} headerRight={renderHeaderRight()}>
+        <View style={{ flex: 1 }} onTouchStart={handleListTouchStart}>
+          {mergedItems.length === 0 ? (
+            <View style={[styles.emptyContainer, { paddingTop: headerHeight, paddingBottom: tabBarHeight }]}>
+              {renderEmpty()}
+            </View>
+          ) : (
+            <FlatList
+              data={mergedItems}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              scrollEnabled={true}
+              onScrollBeginDrag={() => closeAllSwipeables()}
+              contentContainerStyle={[
+                styles.listContent,
+                { paddingTop: headerHeight, paddingBottom: tabBarHeight },
+              ]}
+            />
+          )}
+        </View>
+      </BlurScreenWrapper>
+      <ClearGroceryBottomSheet
+        isVisible={isClearSheetVisible}
+        itemCount={mergedItems.length}
+        onClose={handleClearSheetClose}
+        onClear={handleClearGrocery}
+      />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerButton: {
+    padding: Spacing.xs,
+  },
+  listContent: {},
+  emptyContainer: {
+    flex: 1,
+    paddingHorizontal: Spacing.md,
+  },
+  itemRow: {
+    backgroundColor: Colors.background,
+  },
+  itemContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: Colors.border,
+    marginHorizontal: Spacing.md,
+  },
+  deleteActionContainer: {
+    width: 80,
+  },
+  deleteAction: {
+    flex: 1,
+    backgroundColor: '#FF3B30',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emojiContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E5E5EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
+  },
+  itemEmoji: {
+    fontSize: 18,
+  },
+  itemTextContainer: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  itemName: {
+    ...Typography.callout,
+    color: Colors.text,
+    fontWeight: '500',
+  },
+  itemNameCompleted: {
+    color: Colors.textSecondary,
+  },
+  itemQuantity: {
+    ...Typography.footnote,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  itemQuantityCompleted: {},
+  checkButton: {
+    padding: Spacing.xs,
+  },
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#CFCFCF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkCircleCompleted: {
+    backgroundColor: Colors.text,
+    borderColor: Colors.text,
+  },
+  checkMark: {
+    color: Colors.surface,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  emptyState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.xl,
+    marginTop: -Spacing.xl * 2,
+  },
+  emptyEmoji: {
+    fontSize: 56,
+    marginBottom: Spacing.md,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: Colors.text,
+    marginBottom: Spacing.xs,
+  },
+  emptySubtitle: {
+    ...Typography.callout,
+    color: '#AEAEB2',
+    textAlign: 'center',
+    marginBottom: Spacing.lg,
+  },
+  emptyButton: {
+    backgroundColor: Colors.text,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.sm + 4,
+    borderRadius: BorderRadius.round,
+  },
+  emptyButtonText: {
+    ...Typography.body,
+    fontWeight: '600',
+    color: Colors.surface,
+  },
+});

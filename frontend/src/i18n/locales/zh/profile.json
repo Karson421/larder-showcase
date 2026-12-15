@@ -1,0 +1,91 @@
+{
+  "title": "个人资料",
+  "editProfile": "编辑资料",
+  "name": "姓名",
+  "email": "邮箱",
+  "height": "身高",
+  "weight": "体重",
+  "heightUnit": "厘米",
+  "weightUnit": "公斤",
+  "dailyCalories": "每日卡路里目标",
+  "caloriesUnit": "千卡",
+  "stats": {
+    "recipesCooked": "已烹饪食谱",
+    "favorites": "收藏",
+    "thisWeek": "本周",
+    "total": "总计"
+  },
+  "quickActions": {
+    "viewHistory": "浏览历史",
+    "viewFavorites": "查看收藏",
+    "monthlyStats": "月度统计"
+  },
+  "signOutConfirm": {
+    "title": "确认退出",
+    "message": "确定要退出登录吗？退出后需要重新登录才能访问您的数据。",
+    "confirm": "退出登录",
+    "cancel": "取消"
+  },
+  "connectedAccounts": "已连接账户",
+  "googleConnected": "已连接 Google 账户",
+  "notSignedIn": "未登录",
+  "signInPrompt": "登录以同步您的数据",
+  "signInButton": "登录",
+  "loading": "加载中...",
+  "guest": "访客",
+  "synced": "已同步",
+  "notSynced": "未同步",
+  "newUser": "新用户",
+  "fetchError": "获取失败",
+  "completeProfileSetup": "完善个人资料",
+  "actions": {
+    "title": "操作",
+    "subtitle": "保持您的资料更新和同步",
+    "subtitleGuest": "登录以解锁全部功能",
+    "editProfileDetails": "编辑个人资料",
+    "editProfileHelper": "姓名、身高、体重、目标",
+    "connectGoogle": "连接 Google",
+    "connectGoogleHelper": "备份和同步登录",
+    "importRecipe": "导入食谱",
+    "importRecipeHelper": "使用URL导入食谱",
+    "settings": "设置",
+    "settingsHelper": "购物和烹饪提醒",
+    "signOutAllDevices": "退出所有设备",
+    "signInWithGoogle": "使用 Google 登录",
+    "signInHelper": "登录以同步您的数据"
+  },
+  "quickCards": {
+    "favorites": "收藏",
+    "favoritesSubtitle": "共保存: {{count}}",
+    "history": "历史",
+    "historySubtitle": "已浏览: {{count}}",
+    "statistic": "统计",
+    "statisticSubtitle": "本月: {{count}}"
+  },
+  "sections": {
+    "activity": "活动",
+    "account": "账户",
+    "settings": "设置"
+  },
+  "dietary": {
+    "title": "饮食偏好",
+    "subtitle": "用于定制餐食和购物清单"
+  },
+  "admin": {
+    "title": "管理员",
+    "subtitle": "管理工具",
+    "recipeRecommendation": "食谱推荐",
+    "recipeRecommendationHelper": "管理食谱推荐流程",
+    "recipeRecommendationPagePlaceholder": "管理员：食谱推荐管理功能即将上线。",
+    "tags": {
+      "mainDish": "主食 (Main Dish)",
+      "dessert": "甜點 (Dessert)",
+      "drinks": "飲料 (Drinks/Beverage)",
+      "salad": "Salad & Appetizer",
+      "soup": "Soup",
+      "sauce": "Sauce",
+      "baking": "烘焙/麵包 (Baking & Bread)",
+      "snacks": "輕食/小吃 (Snacks/Side Dish)"
+    }
+  }
+}

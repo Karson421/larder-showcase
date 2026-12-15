@@ -1,0 +1,42 @@
+{
+  "title": "饮食偏好",
+  "preferences": {
+    "vegetarian": "素食主义",
+    "keto": "生酮饮食",
+    "pescatarian": "鱼素主义",
+    "vegan": "纯素主义",
+    "muslim": "清真",
+    "balanced": "均衡饮食"
+  },
+  "allergies": {
+    "title": "过敏原",
+    "gluten": "麸质",
+    "shellfish": "贝类",
+    "peanut": "花生",
+    "soy": "大豆",
+    "dairy": "乳制品",
+    "treeNuts": "坚果",
+    "eggs": "鸡蛋"
+  },
+  "descriptions": {
+    "vegetarian": "不吃肉类和海鲜，但可以吃蛋奶制品",
+    "keto": "低碳水化合物、高脂肪饮食",
+    "pescatarian": "不吃肉类，但可以吃海鲜和蛋奶制品",
+    "vegan": "不吃任何动物性食品",
+    "muslim": "遵循伊斯兰教饮食规定",
+    "balanced": "均衡摄入各类营养"
+  },
+  "selectPreferences": "选择您的饮食偏好",
+  "selectAllergies": "选择您的过敏原",
+  "noPreferences": "未设置饮食偏好",
+  "noAllergies": "无过敏原",
+  "dailyTarget": "每日目标",
+  "customValue": "自定义",
+  "calorieHelper": "用于餐饮计划建议",
+  "allergenWarning": "请仔细核对食材成分",
+  "labels": {
+    "preference": "饮食偏好",
+    "calories": "卡路里",
+    "allergens": "过敏原"
+  }
+}

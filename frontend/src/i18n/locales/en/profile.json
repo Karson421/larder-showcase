@@ -1,0 +1,91 @@
+{
+  "title": "Profile",
+  "editProfile": "Edit Profile",
+  "name": "Name",
+  "email": "Email",
+  "height": "Height",
+  "weight": "Weight",
+  "heightUnit": "cm",
+  "weightUnit": "kg",
+  "dailyCalories": "Daily Calorie Goal",
+  "caloriesUnit": "kcal",
+  "stats": {
+    "recipesCooked": "Recipes Cooked",
+    "favorites": "Favorites",
+    "thisWeek": "This Week",
+    "total": "Total"
+  },
+  "quickActions": {
+    "viewHistory": "View History",
+    "viewFavorites": "View Favorites",
+    "monthlyStats": "Monthly Stats"
+  },
+  "signOutConfirm": {
+    "title": "Sign Out",
+    "message": "Are you sure you want to sign out? You'll need to sign in again to access your data.",
+    "confirm": "Sign Out",
+    "cancel": "Cancel"
+  },
+  "connectedAccounts": "Connected Accounts",
+  "googleConnected": "Google Connected",
+  "notSignedIn": "Not Signed In",
+  "signInPrompt": "Sign in to sync your data",
+  "signInButton": "Sign In",
+  "loading": "Loading...",
+  "guest": "Guest",
+  "synced": "Synced",
+  "notSynced": "Not Synced",
+  "newUser": "New User",
+  "fetchError": "Fetch Failed",
+  "completeProfileSetup": "Complete Profile Setup",
+  "actions": {
+    "title": "Actions",
+    "subtitle": "Keep your profile up to date and synced.",
+    "subtitleGuest": "Sign in to unlock all features.",
+    "editProfileDetails": "Edit profile details",
+    "editProfileHelper": "Name, height, weight, goals",
+    "connectGoogle": "Connect Google",
+    "connectGoogleHelper": "Backup and sync sign-in",
+    "importRecipe": "Import Recipe",
+    "importRecipeHelper": "Import recipes via URL",
+    "settings": "Settings",
+    "settingsHelper": "Reminders for groceries and cooking",
+    "signOutAllDevices": "Sign out of all devices",
+    "signInWithGoogle": "Sign in with Google",
+    "signInHelper": "Login to sync your data"
+  },
+  "quickCards": {
+    "favorites": "Favorites",
+    "favoritesSubtitle": "Total saved: {{count}}",
+    "history": "History",
+    "historySubtitle": "Viewed: {{count}}",
+    "statistic": "Statistic",
+    "statisticSubtitle": "This month: {{count}}"
+  },
+  "sections": {
+    "activity": "Activity",
+    "account": "Account",
+    "settings": "Settings"
+  },
+  "dietary": {
+    "title": "Dietary Preferences",
+    "subtitle": "Used to tailor meals and grocery lists."
+  },
+  "admin": {
+    "title": "Admin",
+    "subtitle": "Administrative tools",
+    "recipeRecommendation": "Recipe recommendation",
+    "recipeRecommendationHelper": "Manage recipe recommendation workflow",
+    "recipeRecommendationPagePlaceholder": "Admin: Recipe recommendation management coming soon.",
+    "tags": {
+      "mainDish": "Main Dish",
+      "dessert": "Dessert",
+      "drinks": "Drinks/Beverage",
+      "salad": "Salad & Appetizer",
+      "soup": "Soup",
+      "sauce": "Sauce",
+      "baking": "Baking & Bread",
+      "snacks": "Snacks/Side Dish"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "title": "待做",
+  "upcoming": "即将到来",
+  "past": "已完成",
+  "empty": {
+    "upcomingTitle": "还没有计划",
+    "upcomingSubtitle": "保存食谱以便稍后烹饪",
+    "pastTitle": "没有历史记录",
+    "pastSubtitle": "已完成的食谱将显示在这里"
+  },
+  "browseRecipes": "浏览食谱"
+}
