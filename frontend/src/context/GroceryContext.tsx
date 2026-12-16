@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { GroceryItem } from '../types';
 import {
@@ -20,8 +20,8 @@ const STORAGE_KEY = 'grocery.items';
 
 interface GroceryContextType {
   items: GroceryItem[];
-  addToGrocery: (name: string, quantity?: number, unit?: string) => Promise<void>;
-  addMultipleToGrocery: (items: Array<{ name: string; quantity?: number; unit?: string }>) => Promise<void>;
+  addToGrocery: (name: string, quantity?: number, unit?: string, sourceRecipe?: string) => Promise<void>;
+  addMultipleToGrocery: (items: Array<{ name: string; quantity?: number; unit?: string; sourceRecipe?: string }>) => Promise<void>;
   removeFromGrocery: (id: string) => Promise<void>;
   removeMultipleFromGrocery: (ids: string[]) => Promise<void>;
   toggleItem: (id: string) => Promise<void>;
@@ -34,21 +34,27 @@ interface GroceryContextType {
 const GroceryContext = createContext<GroceryContextType | undefined>(undefined);
 
 // 将服务器响应转换为本地格式
-function serverItemToLocal(item: ShoppingItemResponse): GroceryItem {
+function serverItemToLocal(item: ShoppingItemResponse, previousItems: GroceryItem[] = []): GroceryItem {
   // 如果 ingredientName 为 null 或 undefined，尝试使用其他信息
   // 或者显示一个默认值，但最好记录警告
   const name = item.ingredientName;
   if (!name && __DEV__) {
     console.warn('[GroceryContext] Server item missing ingredientName:', item);
   }
+  const resolvedName = name || `Ingredient ${item.ingredientId || 'Unknown'}`;
+  // sourceRecipe is local-only metadata; keep it across server refreshes by matching name.
+  const previous = previousItems.find(
+    (entry) => entry.id === item.id || entry.name.toLowerCase() === resolvedName.toLowerCase()
+  );
 
   return {
     id: item.id, // 使用服务器ID作为本地ID
     serverId: item.id,
-    name: name || `Ingredient ${item.ingredientId || 'Unknown'}`,
+    name: resolvedName,
     quantity: Number(item.quantity),
     unit: item.unit || undefined,
     isCompleted: item.isPurchased,
+    sourceRecipe: previous?.sourceRecipe,
   };
 }
 
@@ -66,6 +72,8 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isInitialized, setIsInitialized] = useState(false);
+  const itemsRef = useRef<GroceryItem[]>([]);
+  itemsRef.current = items;
 
   // 初始化：从数据库加载数据
   useEffect(() => {
@@ -98,7 +106,7 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
           console.log('[GroceryContext] Loaded from server:', serverItems.length, 'items');
           console.log('[GroceryContext] Server items data:', JSON.stringify(serverItems, null, 2));
         }
-        const localItems = serverItems.map(serverItemToLocal);
+        const localItems = serverItems.map((item) => serverItemToLocal(item, itemsRef.current));
         if (__DEV__) {
           console.log('[GroceryContext] Converted to local items:', localItems.length);
           console.log('[GroceryContext] Local items:', JSON.stringify(localItems, null, 2));
@@ -185,7 +193,7 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
     await initializeItems();
   }, [initializeItems]);
 
-  const addToGrocery = useCallback(async (name: string, quantity?: number, unit?: string) => {
+  const addToGrocery = useCallback(async (name: string, quantity?: number, unit?: string, sourceRecipe?: string) => {
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     const newItem: GroceryItem = {
       id: tempId,
@@ -193,6 +201,7 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
       quantity,
       unit,
       isCompleted: false,
+      sourceRecipe,
     };
 
     // 乐观更新：先添加到本地
@@ -219,7 +228,7 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshItems]);
 
-  const addMultipleToGrocery = useCallback(async (itemsToAdd: Array<{ name: string; quantity?: number; unit?: string }>) => {
+  const addMultipleToGrocery = useCallback(async (itemsToAdd: Array<{ name: string; quantity?: number; unit?: string; sourceRecipe?: string }>) => {
     if (itemsToAdd.length === 0) return;
 
     if (__DEV__) {
@@ -237,6 +246,7 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
         quantity: item.quantity,
         unit: item.unit,
         isCompleted: false,
+        sourceRecipe: item.sourceRecipe,
       };
     });
 

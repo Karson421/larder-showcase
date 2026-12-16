@@ -46,6 +46,7 @@ const TEXT_COLOR_UNFOCUSED = '#8E8E93';
 const TEXT_COLOR_FOCUSED = '#FFFFFF';
 const GESTURE_GUIDE_COUNT_KEY = 'stepPlayback.gestureGuideShownCount';
 const GESTURE_GUIDE_HIDE_KEY = 'stepPlayback.gestureGuideHide';
+const STEP_PROGRESS_KEY_PREFIX = 'stepPlayback.progress.';
 
 // Parse time duration from step text (e.g., "5 minutes", "10 mins", "2-3 min")
 function parseTimeFromStep(step: string): number | null {
@@ -271,6 +272,39 @@ export function StepPlaybackScreen() {
   const [cardRotations, setCardRotations] = useState(() =>
     recipe.steps.map(() => generateRandomRotation())
   );
+  const progressStorageKey = `${STEP_PROGRESS_KEY_PREFIX}${recipe.id}`;
+  const progressHydratedRef = useRef(false);
+
+  // Restore the last step this recipe was left on.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(progressStorageKey)
+      .then((stored) => {
+        if (cancelled) return;
+        const saved = stored ? Number.parseInt(stored, 10) : 0;
+        if (Number.isInteger(saved) && saved > 0 && saved < totalSteps) {
+          setCurrentStep(saved);
+          currentStepRef.current = saved;
+        }
+      })
+      .catch(() => {
+        // Ignore storage errors; start from step 1.
+      })
+      .finally(() => {
+        if (!cancelled) progressHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [progressStorageKey, totalSteps]);
+
+  // Save progress whenever the focused step changes.
+  useEffect(() => {
+    if (!progressHydratedRef.current) return;
+    AsyncStorage.setItem(progressStorageKey, String(currentStep)).catch(() => {
+      // Ignore storage errors; progress still works in memory.
+    });
+  }, [currentStep, progressStorageKey]);
 
   // Only update rotation for the newly focused card
   useEffect(() => {
@@ -322,6 +356,35 @@ export function StepPlaybackScreen() {
       focusStep(index);
     }
   };
+
+  // Desktop keyboard shortcuts: arrows move between steps, Esc exits.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'PageDown') {
+        event.preventDefault();
+        if (currentStepRef.current < totalSteps - 1) focusStep(currentStepRef.current + 1);
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+        event.preventDefault();
+        if (currentStepRef.current > 0) focusStep(currentStepRef.current - 1);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        navigation.goBack();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [navigation, totalSteps]);
 
   // 初始化手势识别服务（WebView + MediaPipe 方案）
   useEffect(() => {
@@ -464,6 +527,9 @@ export function StepPlaybackScreen() {
       <Text style={styles.headerTitle} numberOfLines={1}>
         {recipe.title}
       </Text>
+      <Text accessibilityLabel={`Step ${currentStep + 1} of ${totalSteps}`} style={styles.stepCounter}>
+        {currentStep + 1} / {totalSteps}
+      </Text>
     </View>
   );
 
@@ -484,6 +550,28 @@ export function StepPlaybackScreen() {
 
   const headerRight = (
     <View style={styles.headerRightContainer}>
+      {Platform.OS === 'web' && (
+        <>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Previous step"
+            disabled={currentStep <= 0}
+            onPress={() => focusStep(currentStep - 1)}
+            style={{paddingHorizontal: 8, opacity: currentStep <= 0 ? 0.3 : 1}}
+          >
+            <Text style={styles.stepNavButton}>‹</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Next step"
+            disabled={currentStep >= totalSteps - 1}
+            onPress={() => focusStep(currentStep + 1)}
+            style={{paddingHorizontal: 8, opacity: currentStep >= totalSteps - 1 ? 0.3 : 1}}
+          >
+            <Text style={styles.stepNavButton}>›</Text>
+          </TouchableOpacity>
+        </>
+      )}
       {/* Gesture recognition toggle */}
       <TouchableOpacity onPress={toggleGestureRecognition} activeOpacity={0.7}>
         {Platform.OS === 'ios' ? (
@@ -679,6 +767,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.text,
     flex: 1,
+  },
+  stepCounter: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  stepNavButton: {
+    fontSize: 24,
+    lineHeight: 26,
+    fontWeight: '600',
+    color: Colors.text,
   },
   headerRightContainer: {
     flexDirection: 'row',

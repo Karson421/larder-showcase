@@ -44,6 +44,8 @@ import { getFavoriteStatus, toggleFavorite } from '../services/api/favoritesApi'
 import { getAuthToken } from '../services/session';
 import { isAIRecipeId, saveLocalAIRecipe } from '../services/localAIRecipes';
 import * as ImagePicker from 'expo-image-picker';
+import { RecipeImage } from '../components/RecipeImage';
+import { formatCalories, formatIngredientAmount, formatRecipeTime, isNonScalableIngredient } from '../utils/recipeDisplay';
 
 
 
@@ -354,33 +356,49 @@ export function RecipeDetailScreen() {
     });
   }, [showToast, t]);
 
+  const language = i18n.language || 'en';
+
+  const getGroceryEntry = useCallback((name: string, quantity: number, unit: string) => {
+    const unscalable = isNonScalableIngredient(quantity, unit);
+    const amount = formatIngredientAmount(quantity, unit, portions, language);
+    if (unscalable) {
+      return { name, quantity: undefined as number | undefined, unit: amount, display: amount };
+    }
+    return {
+      name,
+      quantity: quantity * portions,
+      unit,
+      display: formatQuantity(quantity * portions) + (unit ? ` ${unit}` : ''),
+    };
+  }, [portions, language]);
+
   const handleAddIngredientToGrocery = useCallback((name: string, quantity: number, unit: string) => {
     // Directly add to grocery without confirmation
-    const scaledQuantity = quantity * portions;
     const capitalizedName = name.charAt(0).toUpperCase() + name.slice(1);
     const emoji = getIngredientEmoji(name);
-    addToGrocery(name, scaledQuantity, unit);
+    const entry = getGroceryEntry(name, quantity, unit);
+    addToGrocery(entry.name, entry.quantity, entry.unit, recipe.title);
     showToast({
       title: t('recipes.addedToGroceries'),
-      subtitle: `${capitalizedName} · ${formatQuantity(scaledQuantity)} ${unit}`,
+      subtitle: `${capitalizedName} · ${entry.display}`,
       emoji: emoji || '🥣',
     });
-  }, [portions, addToGrocery, showToast, t]);
+  }, [getGroceryEntry, addToGrocery, recipe.title, showToast, t]);
 
   const handleConfirmAddIngredient = useCallback(() => {
     if (pendingIngredient) {
-      const scaledQuantity = pendingIngredient.quantity * portions;
       const capitalizedName = pendingIngredient.name.charAt(0).toUpperCase() + pendingIngredient.name.slice(1);
       const emoji = getIngredientEmoji(pendingIngredient.name);
-      addToGrocery(pendingIngredient.name, scaledQuantity, pendingIngredient.unit);
+      const entry = getGroceryEntry(pendingIngredient.name, pendingIngredient.quantity, pendingIngredient.unit);
+      addToGrocery(entry.name, entry.quantity, entry.unit, recipe.title);
       showToast({
         title: t('recipes.addedToGroceries'),
-        subtitle: `${capitalizedName} · ${formatQuantity(scaledQuantity)} ${pendingIngredient.unit}`,
+        subtitle: `${capitalizedName} · ${entry.display}`,
         emoji: emoji || '🥣',
       });
       setPendingIngredient(null);
     }
-  }, [pendingIngredient, portions, addToGrocery, showToast, t]);
+  }, [pendingIngredient, getGroceryEntry, addToGrocery, recipe.title, showToast, t]);
 
   const handleAddIngredientsSheetClose = useCallback(() => {
     setIsAddIngredientsSheetVisible(false);
@@ -395,12 +413,16 @@ export function RecipeDetailScreen() {
   }, []);
 
   const handleConfirmAddAllIngredients = useCallback(async () => {
-    // 批量添加所有食材
-    const itemsToAdd = recipe.ingredients.map((ingredient) => ({
-      name: ingredient.name,
-      quantity: ingredient.quantity * portions,
-      unit: ingredient.unit,
-    }));
+    // 批量添加所有食材（"少许/适量"等文字不参与份量缩放）
+    const itemsToAdd = recipe.ingredients.map((ingredient) => {
+      const entry = getGroceryEntry(ingredient.name, ingredient.quantity, ingredient.unit);
+      return {
+        name: entry.name,
+        quantity: entry.quantity,
+        unit: entry.unit,
+        sourceRecipe: recipe.title,
+      };
+    });
 
     await addMultipleToGrocery(itemsToAdd);
 
@@ -410,13 +432,19 @@ export function RecipeDetailScreen() {
       emoji: '🛒',
     });
     setIsAddIngredientsSheetVisible(false);
-  }, [recipe.ingredients, portions, addMultipleToGrocery, showToast, t]);
+  }, [recipe.ingredients, recipe.title, getGroceryEntry, addMultipleToGrocery, showToast, t]);
 
-  const totalTime = recipe.prepTime + recipe.cookTime;
+  const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
+  const caloriesLabel = formatCalories(recipe);
   const displayedIngredients = showAllIngredients
     ? recipe.ingredients
     : recipe.ingredients.slice(0, 6);
   const hasMoreIngredients = recipe.ingredients.length > 6;
+
+  useEffect(() => {
+    // Desktop has room in the right-hand column: show the full ingredient list.
+    if (desktop) setShowAllIngredients(true);
+  }, [desktop]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -448,16 +476,18 @@ export function RecipeDetailScreen() {
       >
         {/* Fixed Hero Section */}
         <View style={[styles.heroContainer, desktop ? {right:undefined,top:96,left:inset,width:photoWidth,height:Math.min(photoWidth*1.05,Math.max(320,viewport.height-132)),borderRadius:20,overflow:'hidden'} : {height:viewport.height/2}]}>
-          <Image
-            source={recipe.localImage || { uri: recipe.image }}
+          <RecipeImage
+            source={recipe.localImage || (recipe.image ? { uri: recipe.image } : null)}
             style={styles.heroImage}
+            placeholderStyle={styles.heroImage}
+            placeholderLabel={recipe.title}
           />
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.8)']}
             style={styles.heroGradient}
           />
           <View style={styles.heroContent}>
-            <Text style={styles.heroTitle}>{recipe.title}</Text>
+            <Text style={[styles.heroTitle, desktop && {fontSize: 34, lineHeight: 40}]} numberOfLines={4}>{recipe.title}</Text>
             <View style={styles.metaRow}>
               {/* Rating */}
               {recipe.rating !== undefined && (
@@ -493,15 +523,17 @@ export function RecipeDetailScreen() {
                 )}
                 <Text style={styles.metaText}>{formatTime(totalTime)}</Text>
               </View>
-              {/* Calories */}
-              <View style={styles.metaItem}>
-                {Platform.OS === 'ios' ? (
-                  <SymbolView name="flame" size={16} tintColor={Colors.surface} />
-                ) : (
-                  <Fire size={16} color={Colors.surface} />
-                )}
-                <Text style={styles.metaText}>{recipe.calories} kcal</Text>
-              </View>
+              {/* Calories - hidden when missing/unknown */}
+              {caloriesLabel && (
+                <View style={styles.metaItem}>
+                  {Platform.OS === 'ios' ? (
+                    <SymbolView name="flame" size={16} tintColor={Colors.surface} />
+                  ) : (
+                    <Fire size={16} color={Colors.surface} />
+                  )}
+                  <Text style={styles.metaText}>{caloriesLabel}</Text>
+                </View>
+              )}
             </View>
           </View>
         </View>
@@ -562,14 +594,40 @@ export function RecipeDetailScreen() {
               <>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>{t('recipes.ingredients')}</Text>
-                  <TouchableOpacity style={styles.portionSelector} onPress={handlePortionPress}>
-                    <Text style={styles.portionText}>{portions} {t('recipes.portion')}{portions > 1 ? 's' : ''}</Text>
-                    {Platform.OS === 'ios' ? (
-                      <SymbolView name="chevron.down" size={14} tintColor={Colors.text} />
-                    ) : (
-                      <CaretDown size={14} color={Colors.text} weight="bold" />
-                    )}
-                  </TouchableOpacity>
+                  {desktop ? (
+                    <View style={[styles.portionSelector, {gap: 6, paddingHorizontal: 8}]}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={language.startsWith('zh') ? '减少份量' : 'Decrease portions'}
+                        onPress={() => setPortions((prev) => Math.max(1, prev - 1))}
+                        disabled={portions <= 1}
+                        style={{paddingHorizontal: 8, paddingVertical: 2, opacity: portions <= 1 ? 0.35 : 1}}
+                      >
+                        <Text style={[styles.portionText, {fontSize: 20}]}>−</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.portionText}>
+                        {portions} {language.startsWith('zh') ? '份' : `portion${portions > 1 ? 's' : ''}`}
+                      </Text>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={language.startsWith('zh') ? '增加份量' : 'Increase portions'}
+                        onPress={() => setPortions((prev) => Math.min(12, prev + 1))}
+                        disabled={portions >= 12}
+                        style={{paddingHorizontal: 8, paddingVertical: 2, opacity: portions >= 12 ? 0.35 : 1}}
+                      >
+                        <Text style={[styles.portionText, {fontSize: 20}]}>+</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity style={styles.portionSelector} onPress={handlePortionPress}>
+                      <Text style={styles.portionText}>{portions} {t('recipes.portion')}{portions > 1 ? 's' : ''}</Text>
+                      {Platform.OS === 'ios' ? (
+                        <SymbolView name="chevron.down" size={14} tintColor={Colors.text} />
+                      ) : (
+                        <CaretDown size={14} color={Colors.text} weight="bold" />
+                      )}
+                    </TouchableOpacity>
+                  )}
                 </View>
                 {displayedIngredients.map((ingredient, index) => {
                   const emoji = getIngredientEmoji(ingredient.name);
@@ -589,10 +647,12 @@ export function RecipeDetailScreen() {
                           {ingredient.name.charAt(0).toUpperCase() + ingredient.name.slice(1)}
                         </Text>
                         <Text style={styles.ingredientQuantity}>
-                          {formatQuantity(ingredient.quantity * portions)} {ingredient.unit}
+                          {formatIngredientAmount(ingredient.quantity, ingredient.unit, portions, language)}
                         </Text>
                       </View>
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={`${language.startsWith('zh') ? '加入购物清单：' : 'Add to groceries: '}${ingredient.name}`}
                         style={styles.addToGroceryButton}
                         onPress={() => handleAddIngredientToGrocery(ingredient.name, ingredient.quantity, ingredient.unit)}
                       >
@@ -630,7 +690,7 @@ export function RecipeDetailScreen() {
                 )}
 
                 <View style={styles.ingredientButtonsRow}>
-                  <TouchableOpacity style={styles.addIngredientsButton} onPress={handleAddAllIngredients}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('recipes.addIngredients')} style={styles.addIngredientsButton} onPress={handleAddAllIngredients}>
                     {Platform.OS === 'ios' ? (
                       <SymbolView name="cart.badge.plus" size={20} tintColor={Colors.surface} />
                     ) : (

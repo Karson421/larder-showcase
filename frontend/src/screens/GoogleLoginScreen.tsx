@@ -23,6 +23,7 @@ import { clearSession, setNeedsDiscoverRefreshOnDailyFirstLogin, setSession } fr
 import { makeRedirectUri, ResponseType } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import Constants from 'expo-constants';
+import { useCopy } from '../components/KitchenDesktop';
 
 const { width, height } = Dimensions.get('window');
 const videoSource = require('../../assets/videos/onboarding.mp4');
@@ -44,6 +45,7 @@ export function GoogleLoginScreen() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const copy = useCopy();
   const isExpoGo = Constants.appOwnership === 'expo';
   const useProxy = __DEV__ && isExpoGo;
 
@@ -212,13 +214,13 @@ export function GoogleLoginScreen() {
         {/* Larder Logo */}
         <Text style={styles.logoText}>Larder</Text>
 
-        {/* Skip Button */}
+        {/* Try sample recipes */}
         <TouchableOpacity
           onPress={handleEnterApp}
           activeOpacity={0.7}
           style={styles.skipButton}
         >
-          <Text style={styles.skipButtonText}>Skip</Text>
+          <Text style={styles.skipButtonText}>{copy('Try sample recipes', '试用示例食谱')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -268,6 +270,12 @@ export function GoogleLoginScreen() {
               )}
               <Text style={styles.googleButtonLabel}>Continue with Google</Text>
             </TouchableOpacity>
+            <Text style={styles.termsText}>
+              {copy(
+                'Trying sample recipes? Favorites, plans, groceries and edits are saved only on this device.',
+                '试用示例食谱时，收藏、计划、购物清单和修改只保存在本机。'
+              )}
+            </Text>
             <Text style={styles.termsText}>
               By continuing you agree to our{'\n'}
               <Text style={styles.termsLink}>Privacy Policy</Text> and <Text style={styles.termsLink}>Terms of Use</Text>

@@ -3,7 +3,7 @@ import React, { useRef, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  FlatList, TextInput,
+  FlatList, ScrollView, TextInput,
   TouchableOpacity,
   StyleSheet,
   Platform,
@@ -23,6 +23,12 @@ import { ClearGroceryBottomSheet } from '../components/ClearGroceryBottomSheet';
 import { useGrocery } from '../context/GroceryContext';
 import { getIngredientEmoji } from '../utils/ingredientEmoji';
 import { standardizeIngredientName } from '../utils/ingredientStandardizer';
+import {
+  GROCERY_CATEGORY_ORDER,
+  getGroceryCategoryLabel,
+  getIngredientCategory,
+  type GroceryCategoryKey,
+} from '../utils/ingredientCategory';
 import type { GroceryItem, RootTabParamList } from '../types';
 import { hasPendingGroceryQueue, syncGroceryQueue } from '../services/grocerySync';
 import { getAuthTokenAsync } from '../services/session';
@@ -269,10 +275,11 @@ interface MergedGroceryItem {
   originalIds: string[]; // 所有被合并的原始项的 id
   hasMultipleUnits: boolean; // 是否有多个不同的单位
   unitGroups: Array<{ quantity: number; unit: string }>; // 按单位分组的数量列表
+  sources: string[]; // 来源菜谱（本机记录）
 }
 
 export function GroceryScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const desktop = useDesktop();
   const copy = useCopy();
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
@@ -452,6 +459,11 @@ export function GroceryScreen() {
         // 如果任何一个项未完成，则显示未完成
         existing.isCompleted = existing.isCompleted && item.isCompleted;
 
+        // 合并来源菜谱
+        if (item.sourceRecipe && !existing.sources.includes(item.sourceRecipe)) {
+          existing.sources.push(item.sourceRecipe);
+        }
+
         // 添加原始 id
         existing.originalIds.push(item.id);
       } else {
@@ -472,6 +484,7 @@ export function GroceryScreen() {
           unitGroups: converted.quantity != null && converted.unit
             ? [{ quantity: converted.quantity, unit: converted.unit }]
             : [],
+          sources: item.sourceRecipe ? [item.sourceRecipe] : [],
         });
       }
     });
@@ -492,6 +505,19 @@ export function GroceryScreen() {
     }
     return result;
   }, [items]);
+
+  const groupedSections = useMemo(() => {
+    const buckets = new Map<GroceryCategoryKey, MergedGroceryItem[]>();
+    for (const item of mergedItems) {
+      const category = getIngredientCategory(item.name);
+      const bucket = buckets.get(category);
+      if (bucket) bucket.push(item);
+      else buckets.set(category, [item]);
+    }
+    return GROCERY_CATEGORY_ORDER
+      .filter((category) => buckets.has(category))
+      .map((category) => ({ category, items: buckets.get(category)! }));
+  }, [mergedItems]);
 
   const handleTrashPress = useCallback(() => {
     if (mergedItems.length > 0) {
@@ -585,12 +611,24 @@ export function GroceryScreen() {
       quantityText = `(${t('grocery.merged')})`;
     }
 
-    if(desktop) return <View style={[desk.row,{paddingVertical:12,borderBottomWidth:1,borderColor:'#e8ece3'}]}>
-      <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:item.isCompleted}} style={[desk.row,{flex:1,minHeight:44}]} onPress={()=>handleItemPress(item)}>
-        <Text style={{color:'#215d3b',fontSize:22}}>{item.isCompleted?'✓':'○'}</Text>
-        <Text style={[desk.text,{flex:1,textDecorationLine:item.isCompleted?'line-through':'none'}]}>{item.name}</Text>
-        <Text style={desk.text}>{quantityText}</Text>
+    if(desktop) return <View style={[desk.row,{paddingVertical:12,borderBottomWidth:1,borderColor:'#e8ece3',alignItems:'center'}]}>
+      <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:item.isCompleted}} style={[desk.row,{flex:1,minHeight:44,alignItems:'flex-start'}]} onPress={()=>handleItemPress(item)}>
+        <Text style={{color:item.isCompleted?'#215d3b':'#8a9a8c',fontSize:22,lineHeight:26}}>{item.isCompleted?'✓':'○'}</Text>
+        <View style={{flex:1,minWidth:0}}>
+          <Text style={[desk.text,{textDecorationLine:item.isCompleted?'line-through':'none',color:item.isCompleted?'#7d8f80':'#203e31'}]} numberOfLines={2}>{item.name}</Text>
+          {item.sources.length > 0 && (
+            <Text style={{fontSize:13,lineHeight:18,color:'#7b8c7d'}} numberOfLines={1}>
+              {copy('From','来自')}: {item.sources.join(', ')}
+            </Text>
+          )}
+        </View>
+        <Text style={[desk.text,{color:item.isCompleted?'#7d8f80':'#486352'}]}>{quantityText}</Text>
       </TouchableOpacity>
+      {item.isCompleted && (
+        <TouchableOpacity accessibilityRole="button" onPress={()=>handleItemPress(item)} style={{paddingVertical:10,paddingHorizontal:12,borderRadius:18,backgroundColor:'#e9ede3'}}>
+          <Text style={{fontSize:13,fontWeight:'600',color:'#204938'}}>{copy('Restore','恢复')}</Text>
+        </TouchableOpacity>
+      )}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={copy('Remove ','移除')+item.name} style={{padding:12}} onPress={()=>handleRemoveItem(item)}><Trash size={19} color="#637866"/></TouchableOpacity>
     </View>;
     return (
@@ -712,6 +750,9 @@ export function GroceryScreen() {
     const left=mergedItems.filter(item=>!item.isCompleted);
     const submit=()=>{if(draft.trim()){void addToGrocery(draft.trim());setDraft('')}};
     const purchased=mergedItems.length-left.length;
+    const visibleSections = groupedSections
+      .map(section=>({...section, items: hideDone ? section.items.filter(item=>!item.isCompleted) : section.items}))
+      .filter(section=>section.items.length>0);
     return <View style={desk.page}><View style={[desk.inner,{maxWidth:820,gap:20}]}>
       <View style={[desk.row,{justifyContent:'space-between'}]}>
         <Text style={desk.title}>{copy('Groceries','购物清单')}</Text>
@@ -728,12 +769,31 @@ export function GroceryScreen() {
         <Text style={[desk.text,{flex:1}]}>{copy('To buy','待购买')} · {left.length}</Text>
         <Action label={hideDone?copy('Show all','显示全部'):copy('Hide purchased','隐藏已购')} onPress={()=>setHideDone(!hideDone)}/>
       </View>}
-      <FlatList style={{flex:1}} data={hideDone?left:mergedItems} keyExtractor={item=>item.id} renderItem={renderItem}
-        ListEmptyComponent={<View style={{alignItems:'center',paddingTop:48,gap:14}}>
-          <Text style={[desk.title,{fontSize:28}]}>{mergedItems.length?copy('All done.','全部购齐。'):copy('What do you need?','今天需要买些什么？')}</Text>
-          <Text style={desk.text}>{mergedItems.length?copy('Everything on your list is checked off.','所有食材已勾选。'):copy('Type an ingredient above or add a recipe’s ingredients in one go.','直接输入食材，或从食谱一次加入所需食材。')}</Text>
-          {!mergedItems.length && <Action label={copy('Browse recipes','浏览食谱')} onPress={()=>navigation.navigate('Discover')}/>}
-        </View>}/>
+      <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:40,gap:8}}>
+        {!mergedItems.length && <View style={{alignItems:'center',paddingTop:48,gap:14}}>
+          <Text style={[desk.title,{fontSize:28}]}>{copy('What do you need?','今天需要买些什么？')}</Text>
+          <Text style={desk.text}>{copy('Type an ingredient above or add a recipe’s ingredients in one go.','直接输入食材，或从食谱一次加入所需食材。')}</Text>
+          <Action label={copy('Browse recipes','浏览食谱')} onPress={()=>navigation.navigate('Discover')}/>
+        </View>}
+        {mergedItems.length>0 && visibleSections.length===0 && <View style={{alignItems:'center',paddingTop:48,gap:14}}>
+          <Text style={[desk.title,{fontSize:28}]}>{copy('All done.','全部购齐。')}</Text>
+          <Text style={desk.text}>{copy('Everything on your list is checked off.','所有食材已勾选。')}</Text>
+          <Action label={copy('Show all','显示全部')} onPress={()=>setHideDone(false)}/>
+        </View>}
+        {visibleSections.map(section=>(
+          <View key={section.category} style={[desk.panel,{padding:20,gap:6}]}>
+            <View style={[desk.row,{justifyContent:'space-between'}]}>
+              <Text style={{fontFamily:'Georgia, serif',fontSize:22,color:'#183e30'}}>
+                {getGroceryCategoryLabel(section.category, i18n.language)}
+              </Text>
+              <Text style={{color:'#6a7c6c',fontSize:13}}>
+                {section.items.filter(item=>!item.isCompleted).length} / {section.items.length} {copy('to buy','待购')}
+              </Text>
+            </View>
+            {section.items.map(item=><View key={item.id}>{renderItem({item,index:0})}</View>)}
+          </View>
+        ))}
+      </ScrollView>
     </View></View>
   }
 

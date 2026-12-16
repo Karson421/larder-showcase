@@ -1,5 +1,8 @@
 import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { featuredRecipe, devModeSections } from '../data/homePageData';
+import { DEV_MODE } from '../config/devMode';
+import { getRecipeCalories, formatRecipeTime } from '../utils/recipeDisplay';
 import {
   View,
   Text,
@@ -100,7 +103,7 @@ const SWITCH_THRESHOLD = 80;
 type ViewMode = 'upcoming' | 'past';
 
 export function PlanScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const desktop = useDesktop();
   const copy = useCopy();
   const navigation = useNavigation<NavigationProp>();
@@ -109,7 +112,9 @@ export function PlanScreen() {
   const tabBarHeight = useBlurTabBarHeight();
   const [week,setWeek] = useState(0);
   const [day,setDay] = useState((new Date().getDay()+6)%7);
-  const { queue, removeFromQueueById } = useQueue();
+  const [undoState, setUndoState] = useState<{ label: string; run: () => void } | null>(null);
+  const [dragOverDay, setDragOverDay] = useState<number | null>(null);
+  const { queue, addToQueue, rescheduleQueueItem, restoreQueueItem, removeFromQueueById } = useQueue();
   const [viewMode, setViewMode] = useState<ViewMode>('upcoming');
   const [isTransitioning, setIsTransitioning] = useState(false);
   const pendingScrollToBottom = useRef(false);
@@ -514,39 +519,492 @@ export function PlanScreen() {
   );
 
   if (desktop) {
+    const h = React.createElement as any;
+    const locale = i18n.language.startsWith('zh') ? 'zh-CN' : 'en-NZ';
     const today = new Date();
-    const days = Array.from({length:7},(_,i)=>new Date(today.getFullYear(),today.getMonth(),today.getDate()-(today.getDay()+6)%7+week*7+i));
-    const meals = days.map(date=>queue.filter(item=>item.scheduledFor && new Date(item.scheduledFor).toDateString()===date.toDateString()).sort((a,b)=>a.scheduledFor!-b.scheduledFor!));
-    const list = day===7 ? queue.filter(item=>!item.scheduledFor) : meals[day];
-    const label = (date:Date)=>date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
-    return <View style={desk.page}><View style={desk.inner}>
-      <View style={desk.row}>
-        <Text style={[desk.title,{flex:1}]}>{copy('Week plan','周计划')}</Text>
-        <Action label="←" onPress={()=>setWeek(week-1)}/>
-        <Text style={desk.text}>{label(days[0])} – {label(days[6])}</Text>
-        <Action label="→" onPress={()=>setWeek(week+1)}/>
-        <Action label={copy('Today','今天')} onPress={()=>{setWeek(0);setDay((today.getDay()+6)%7)}}/>
+    const mondayOffset = (today.getDay() + 6) % 7;
+    const days = Array.from({ length: 7 }, (_, i) =>
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset + week * 7 + i)
+    );
+    const sameDay = (timestamp: number, date: Date) => {
+      const value = new Date(timestamp);
+      return (
+        value.getFullYear() === date.getFullYear() &&
+        value.getMonth() === date.getMonth() &&
+        value.getDate() === date.getDate()
+      );
+    };
+    const mealsByDay = days.map((date) =>
+      queue
+        .filter((item) => item.scheduledFor && sameDay(item.scheduledFor, date))
+        .sort((a, b) => (a.scheduledFor || 0) - (b.scheduledFor || 0))
+    );
+    const unscheduled = queue.filter((item) => !item.scheduledFor);
+    const allSampleRecipes: Recipe[] = DEV_MODE
+      ? [featuredRecipe, ...devModeSections.flatMap((section) => section.data)]
+      : [];
+    const sampleCandidates = allSampleRecipes
+      .filter((recipe, index, list) => list.findIndex((entry) => entry.id === recipe.id) === index)
+      .filter((recipe) => !queue.some((item) => item.recipe.id === recipe.id))
+      .slice(0, 6);
+    const candidates: Array<{ key: string; recipe: Recipe; existing?: QueueItem }> = [
+      ...unscheduled.map((item) => ({ key: `queue-${item.recipe.id}-${item.addedAt}`, recipe: item.recipe, existing: item })),
+      ...sampleCandidates.map((recipe) => ({ key: `sample-${recipe.id}`, recipe })),
+    ];
+    const shortDay = (date: Date) => date.toLocaleDateString(locale, { weekday: 'short', month: 'numeric', day: 'numeric' });
+    const rangeLabel = (date: Date) => date.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+
+    const targetDateFor = (date: Date, existing?: QueueItem) => {
+      const source = existing?.scheduledFor ? new Date(existing.scheduledFor) : null;
+      return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+        source ? source.getHours() : 18,
+        source ? source.getMinutes() : 0,
+        0,
+        0
+      );
+    };
+
+    const scheduleRecipeOnDay = (recipe: Recipe, date: Date, existing?: QueueItem) => {
+      const target = targetDateFor(date, existing);
+      const resolvedExisting =
+        existing ||
+        queue.find((item) => item.recipe.id === recipe.id && !item.scheduledFor) ||
+        queue.find((item) => item.recipe.id === recipe.id);
+      const titleText = recipe.title;
+      if (resolvedExisting) {
+        const previous = resolvedExisting.scheduledFor;
+        if (previous === target.getTime()) return;
+        const addedAt = resolvedExisting.addedAt;
+        rescheduleQueueItem(recipe.id, addedAt, target.getTime());
+        setUndoState({
+          label: copy(`Moved “${titleText}” to ${shortDay(date)}`, `已将“${titleText}”改到 ${shortDay(date)}`),
+          run: () => {
+            rescheduleQueueItem(recipe.id, addedAt, previous);
+            setUndoState(null);
+          },
+        });
+      } else {
+        const addedAt = addToQueue(recipe, target);
+        setUndoState({
+          label: copy(`Planned “${titleText}”`, `已安排“${titleText}”`),
+          run: () => {
+            removeFromQueueById(recipe.id, addedAt);
+            setUndoState(null);
+          },
+        });
+      }
+    };
+
+    const unscheduleMeal = (item: QueueItem) => {
+      const previous = item.scheduledFor;
+      rescheduleQueueItem(item.recipe.id, item.addedAt, undefined);
+      setUndoState({
+        label: copy(`Moved “${item.recipe.title}” to Unscheduled`, `已将“${item.recipe.title}”移到待安排`),
+        run: () => {
+          rescheduleQueueItem(item.recipe.id, item.addedAt, previous);
+          setUndoState(null);
+        },
+      });
+    };
+
+    const removeMeal = (item: QueueItem) => {
+      removeFromQueueById(item.recipe.id, item.addedAt);
+      setUndoState({
+        label: copy(`Removed “${item.recipe.title}”`, `已移除“${item.recipe.title}”`),
+        run: () => {
+          restoreQueueItem(item);
+          setUndoState(null);
+        },
+      });
+    };
+
+    const startDrag = (event: any, payload: { recipeId: string; addedAt?: number }) => {
+      try {
+        event.dataTransfer?.setData('text/plain', JSON.stringify(payload));
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      } catch {
+        // Drag data is best-effort; choose-date controls still work.
+      }
+    };
+
+    const handleDropOnDay = (event: any, date: Date) => {
+      event.preventDefault();
+      setDragOverDay(null);
+      try {
+        const payload = JSON.parse(event.dataTransfer?.getData('text/plain') || '{}');
+        if (!payload || typeof payload.recipeId !== 'string') return;
+        const existing =
+          queue.find(
+            (item) =>
+              item.recipe.id === payload.recipeId &&
+              (payload.addedAt ? item.addedAt === payload.addedAt : !item.scheduledFor)
+          ) || queue.find((item) => item.recipe.id === payload.recipeId);
+        const recipe = existing?.recipe || allSampleRecipes.find((entry) => entry.id === payload.recipeId);
+        if (!recipe) return;
+        scheduleRecipeOnDay(recipe, date, existing);
+      } catch (error) {
+        console.warn('[PlanScreen] Drop failed', error);
+      }
+    };
+
+    const smallSelectStyle: React.CSSProperties = {
+      fontSize: 12,
+      padding: '5px 6px',
+      borderRadius: 8,
+      border: '1px solid #d5ddcf',
+      background: '#fff',
+      color: '#204938',
+      maxWidth: '100%',
+    };
+
+    return (
+      <View style={desk.page}>
+        <View style={desk.inner}>
+          <View style={[desk.row, { flexWrap: 'wrap' }]}>
+            <Text style={[desk.title, { flexGrow: 1 }]}>{copy('Week plan', '周计划')}</Text>
+            {undoState && (
+              <>
+                <Text numberOfLines={1} style={[desk.text, { fontSize: 13, maxWidth: 280 }]}>{undoState.label}</Text>
+                <Action label={`↶ ${copy('Undo', '撤销')}`} selected onPress={() => undoState.run()} />
+              </>
+            )}
+            <Action label="←" onPress={() => setWeek(week - 1)} />
+            <Text style={desk.text}>{rangeLabel(days[0])} – {rangeLabel(days[6])}</Text>
+            <Action label="→" onPress={() => setWeek(week + 1)} />
+            <Action
+              label={copy('Today', '今天')}
+              onPress={() => {
+                setWeek(0);
+                setDay((today.getDay() + 6) % 7);
+              }}
+            />
+          </View>
+          <Text style={[desk.text, { fontSize: 14 }]}>
+            {copy(
+              'Drag a recipe onto a day, or pick a date from the menu. You can undo the last change.',
+              '把食谱拖到某一天，或用菜单选择日期；最近一次改动可以撤销。'
+            )}
+          </Text>
+
+          <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', gap: 18 }}>
+            <View style={{ width: 236, gap: 12, minHeight: 0 }}>
+              <View style={[desk.row, { justifyContent: 'space-between' }]}>
+                <Text style={{ fontFamily: 'Georgia, serif', fontSize: 24, color: '#183e30' }}>
+                  {copy('Recipes to plan', '待选食谱')}
+                </Text>
+                <Text style={{ color: '#6a7c6c', fontSize: 13 }}>{candidates.length}</Text>
+              </View>
+              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 24 }}>
+                {!candidates.length && (
+                  <View style={desk.panel}>
+                    <Text style={desk.text}>
+                      {copy(
+                        'Everything is planned. Browse recipes to add more.',
+                        '所有食谱都安排好了。去发现页添加更多食谱吧。'
+                      )}
+                    </Text>
+                    <Action label={copy('Browse recipes', '浏览食谱')} onPress={() => tabNavigation.navigate('Discover')} />
+                  </View>
+                )}
+                {candidates.map((candidate) => {
+                  const calories = getRecipeCalories(candidate.recipe);
+                  return h(
+                    'div',
+                    {
+                      key: candidate.key,
+                      draggable: true,
+                      onDragStart: (event: any) =>
+                        startDrag(event, { recipeId: candidate.recipe.id, addedAt: candidate.existing?.addedAt }),
+                      style: {
+                        background: '#fff',
+                        borderRadius: 14,
+                        padding: 12,
+                        boxSizing: 'border-box',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        border: '1px solid #e6eadf',
+                        cursor: 'grab',
+                      },
+                    },
+                    h(
+                      'div',
+                      { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+                      h(
+                        'div',
+                        {
+                          style: {
+                            width: 46,
+                            height: 46,
+                            borderRadius: 10,
+                            overflow: 'hidden',
+                            background: '#e7eadf',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          },
+                        },
+                        h(Image, {
+                          source: candidate.recipe.localImage || (candidate.recipe.image ? { uri: candidate.recipe.image } : undefined),
+                          style: { width: '100%', height: '100%' },
+                          resizeMode: 'cover',
+                        })
+                      ),
+                      h(
+                        'div',
+                        { style: { minWidth: 0, flex: 1 } },
+                        h(
+                          'div',
+                          {
+                            style: {
+                              fontWeight: 600,
+                              color: '#203e31',
+                              fontSize: 14,
+                              lineHeight: '19px',
+                              overflowWrap: 'anywhere',
+                            },
+                          },
+                          candidate.recipe.title
+                        ),
+                        h(
+                          'div',
+                          { style: { fontSize: 12, color: '#6a7c6c' } },
+                          `${formatRecipeTime((candidate.recipe.prepTime || 0) + (candidate.recipe.cookTime || 0))}${
+                            calories !== null ? ` · ${calories} kcal` : ''
+                          }`
+                        )
+                      )
+                    ),
+                    h(
+                      'select',
+                      {
+                        'aria-label': `${copy('Choose date for', '选择日期：')} ${candidate.recipe.title}`,
+                        defaultValue: '',
+                        onChange: (event: any) => {
+                          const value = event.target.value;
+                          event.target.value = '';
+                          if (value === '') return;
+                          const index = Number(value);
+                          if (Number.isInteger(index) && index >= 0 && index < 7) {
+                            scheduleRecipeOnDay(candidate.recipe, days[index], candidate.existing);
+                          }
+                        },
+                        style: smallSelectStyle,
+                      },
+                      h('option', { value: '' }, copy('Choose date…', '选择日期…')),
+                      ...days.map((date, index) =>
+                        h('option', { key: index, value: String(index) }, shortDay(date))
+                      )
+                    )
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 0,
+                flexDirection: 'row',
+                gap: 8,
+                overflowX: 'auto',
+                overflowY: 'hidden',
+                paddingBottom: 6,
+              } as any}
+            >
+              {days.map((date, dayIndex) => {
+                const meals = mealsByDay[dayIndex];
+                const isToday = sameDay(today.getTime(), date);
+                return h(
+                  'div',
+                  {
+                    key: dayIndex,
+                    'data-day': dayIndex,
+                    onDragOver: (event: any) => {
+                      event.preventDefault();
+                      if (dragOverDay !== dayIndex) setDragOverDay(dayIndex);
+                    },
+                    onDragLeave: (event: any) => {
+                      if (!event.currentTarget.contains(event.relatedTarget)) setDragOverDay(null);
+                    },
+                    onDrop: (event: any) => handleDropOnDay(event, date),
+                    style: {
+                      flex: 1,
+                      minWidth: 116,
+                      minHeight: 0,
+                      maxHeight: '100%',
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 16,
+                      background: dragOverDay === dayIndex ? '#e3eed8' : isToday ? '#eef0e6' : '#ffffff',
+                      border: dragOverDay === dayIndex ? '2px solid #417550' : '1px solid #e5e8df',
+                    },
+                  },
+                  h(
+                    'div',
+                    { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' } },
+                    h(
+                      'span',
+                      { style: { fontSize: 12, color: '#58695d', textTransform: 'uppercase', letterSpacing: 1 } },
+                      date.toLocaleDateString(locale, { weekday: 'short' })
+                    ),
+                    h(
+                      'span',
+                      { style: { fontFamily: 'Georgia, serif', fontSize: 22, color: '#183e30' } },
+                      String(date.getDate())
+                    )
+                  ),
+                  h(
+                    'div',
+                    {
+                      style: {
+                        flex: 1,
+                        minHeight: 40,
+                        overflowY: 'auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        paddingBottom: 4,
+                      },
+                    },
+                    meals.length
+                      ? meals.map((item) => {
+                          const currentIndex = mealsByDay.findIndex((list) =>
+                            list.some((entry) => entry.recipe.id === item.recipe.id && entry.addedAt === item.addedAt)
+                          );
+                          return h(
+                            'div',
+                            {
+                              key: `${item.recipe.id}-${item.addedAt}`,
+                              draggable: true,
+                              onDragStart: (event: any) =>
+                                startDrag(event, { recipeId: item.recipe.id, addedAt: item.addedAt }),
+                              style: {
+                                background: '#f5f7f0',
+                                borderRadius: 12,
+                                padding: 10,
+                                boxSizing: 'border-box',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                                border: '1px solid #e1e7da',
+                                cursor: 'grab',
+                              },
+                            },
+                            h(
+                              'div',
+                              {
+                                style: {
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  color: '#203e31',
+                                  lineHeight: '18px',
+                                  overflowWrap: 'anywhere',
+                                  cursor: 'pointer',
+                                },
+                                onClick: () => handleRecipePress(item.recipe),
+                                title: item.recipe.title,
+                              },
+                              item.recipe.title
+                            ),
+                            h(
+                              'div',
+                              { style: { fontSize: 12, color: '#6a7c6c' } },
+                              new Date(item.scheduledFor!).toLocaleTimeString(locale, {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            ),
+                            h(
+                              'select',
+                              {
+                                'aria-label': `${copy('Move', '移动')} ${item.recipe.title}`,
+                                value: currentIndex >= 0 ? String(currentIndex) : 'other',
+                                onChange: (event: any) => {
+                                  event.stopPropagation();
+                                  const value = event.target.value;
+                                  if (value === 'unscheduled') {
+                                    unscheduleMeal(item);
+                                    return;
+                                  }
+                                  const index = Number(value);
+                                  if (Number.isInteger(index) && index >= 0 && index < 7) {
+                                    scheduleRecipeOnDay(item.recipe, days[index], item);
+                                  }
+                                },
+                                onClick: (event: any) => event.stopPropagation(),
+                                style: smallSelectStyle,
+                              },
+                              currentIndex < 0 ? h('option', { value: 'other', disabled: true }, copy('Other week', '其他周')) : null,
+                              ...days.map((dayDate, index) =>
+                                h('option', { key: index, value: String(index) }, shortDay(dayDate))
+                              ),
+                              h('option', { value: 'unscheduled' }, copy('Unscheduled', '待安排'))
+                            ),
+                            h(
+                              'div',
+                              { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  onClick: () => handlePlayPress(item.recipe),
+                                  style: {
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    padding: '5px 9px',
+                                    borderRadius: 12,
+                                    border: 0,
+                                    background: '#e9ede3',
+                                    color: '#204938',
+                                    cursor: 'pointer',
+                                  },
+                                },
+                                copy('Cook', '烹饪')
+                              ),
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  'aria-label': `${copy('Remove', '移除')} ${item.recipe.title}`,
+                                  onClick: () => removeMeal(item),
+                                  style: {
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    padding: '5px 9px',
+                                    borderRadius: 12,
+                                    border: 0,
+                                    background: '#f4e6df',
+                                    color: '#8a422c',
+                                    cursor: 'pointer',
+                                  },
+                                },
+                                copy('Remove', '移除')
+                              )
+                            )
+                          );
+                        })
+                      : h(
+                          'div',
+                          { style: { fontSize: 12, color: '#8a9a8c', padding: '12px 2px', lineHeight: '17px' } },
+                          copy('Drop a recipe here', '把食谱拖到这里')
+                        )
+                  )
+                );
+              })}
+            </View>
+          </View>
+        </View>
       </View>
-      <View style={desk.row}>{days.map((date,i)=>
-        <TouchableOpacity accessibilityRole="button" key={i} onPress={()=>setDay(i)}
-          style={{flex:1,padding:16,gap:9,borderRadius:18,backgroundColor:i===day?'#183e30':'white'}}>
-          <Text style={{color:i===day?'white':'#526650'}}>{date.toLocaleDateString(undefined,{weekday:'short'})}</Text>
-          <Text style={{fontSize:30,fontFamily:'Georgia, serif',color:i===day?'white':'#183e30'}}>{date.getDate()}</Text>
-          <Text numberOfLines={1} style={{color:i===day?'#d6e6b1':'#486352'}}>{meals[i].length || '—'}</Text>
-        </TouchableOpacity>)}</View>
-      <View style={desk.row}><Text style={[desk.text,{flex:1}]}>{day===7 ? copy('Unscheduled','待安排') : days[day].toLocaleDateString(undefined,{dateStyle:'full'})}</Text>
-        <Action label={copy('Unscheduled','待安排')} selected={day===7} onPress={()=>setDay(7)}/>
-        <Action label={copy('Browse recipes','浏览食谱')} selected onPress={()=>tabNavigation.navigate('Discover')}/></View>
-      <ScrollView contentContainerStyle={{gap:12}}>
-        {!list.length && <View style={desk.panel}><Text style={desk.text}>{copy('No meals here yet. Open a recipe and choose Schedule to plan a meal.','暂无餐食。打开食谱，选择安排时间即可添加。')}</Text></View>}
-        {list.map(item=><View key={item.addedAt+item.recipe.id} style={[desk.panel,desk.row]}>
-          <Text style={desk.text}>{item.scheduledFor ? new Date(item.scheduledFor).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : '—'}</Text>
-          <TouchableOpacity style={{flex:1}} onPress={()=>handleRecipePress(item.recipe)}><Text style={desk.text}>{item.recipe.title}</Text></TouchableOpacity>
-          <Action label={copy('Cook','开始烹饪')} onPress={()=>handlePlayPress(item.recipe)}/>
-          <Action label={copy('Remove','移除')} onPress={()=>removeFromQueueById(item.recipe.id,item.addedAt)}/>
-        </View>)}
-      </ScrollView>
-    </View></View>
+    );
   }
 
   return (

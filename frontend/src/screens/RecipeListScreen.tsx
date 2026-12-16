@@ -53,7 +53,10 @@ import type { Recipe, RootStackParamList } from '../types';
 import { getEditorRecommendation } from '../services/api/editorRecommendationsApi';
 import { featuredRecipe, devModeSections } from '../data/homePageData';
 import { DEV_MODE } from '../config/devMode';
+import { RecipeImage } from '../components/RecipeImage';
+import { formatCalories, formatRecipeTime } from '../utils/recipeDisplay';
 
+let savedDesktopHomeScroll = 0;
 
 const ASPECT_RATIO = 1.4;
 
@@ -125,11 +128,11 @@ interface FeaturedCardProps {
 }
 
 function FeaturedCard({ recipe, onPress }: FeaturedCardProps) {
-  const featuredImageSource = recipe.localImage || { uri: recipe.image };
+  const featuredImageSource = recipe.localImage || (recipe.image ? { uri: recipe.image } : null);
 
   return (
     <TouchableOpacity style={styles.featuredCard} onPress={onPress} activeOpacity={0.9}>
-      <Image source={featuredImageSource} style={styles.featuredImage} />
+      <RecipeImage source={featuredImageSource} style={styles.featuredImage} placeholderStyle={styles.featuredImage} />
       <LinearGradient
         colors={['transparent', 'rgba(0,0,0,0.7)']}
         style={styles.cardGradient}
@@ -156,11 +159,11 @@ function formatTime(minutes: number): string {
 
 function RecipeCard({ recipe, onPress }: RecipeCardProps) {
   const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
-  const cardImageSource = recipe.localImage || { uri: recipe.image };
+  const cardImageSource = recipe.localImage || (recipe.image ? { uri: recipe.image } : null);
 
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.9}>
-      <Image source={cardImageSource} style={styles.cardImage} />
+      <RecipeImage source={cardImageSource} style={styles.cardImage} placeholderStyle={styles.cardImage} />
       <LinearGradient
         colors={['transparent', 'rgba(0,0,0,0.7)']}
         style={styles.cardGradient}
@@ -1220,15 +1223,36 @@ export function RecipeListScreen() {
 
   const copy = useCopy();
   const viewport = useWindowDimensions();
+  const desktopScrollRef = React.useRef<ScrollView>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'web' || viewport.width < 900) return;
+      const savedY = savedDesktopHomeScroll;
+      if (savedY <= 0) return;
+      const timer = setTimeout(() => {
+        desktopScrollRef.current?.scrollTo({ y: savedY, animated: false });
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [viewport.width])
+  );
   if (Platform.OS === 'web' && viewport.width >= 900) {
     const columns = viewport.width >= 1180 ? 4 : 3;
     const span = (Math.min(viewport.width - 104, 1160) - (columns - 1) * 22) / columns;
+    const editorTime = formatRecipeTime((editorPick?.prepTime || 0) + (editorPick?.cookTime || 0));
+    const editorCalories = editorPick ? formatCalories(editorPick) : null;
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: '#faf9f4' }}
-        contentContainerStyle={{ paddingVertical: 30, paddingBottom: 72, paddingHorizontal: 44 }}>
+      <ScrollView
+        ref={desktopScrollRef}
+        style={{ flex: 1, backgroundColor: '#faf9f4' }}
+        contentContainerStyle={{ paddingVertical: 30, paddingBottom: 72, paddingHorizontal: 44 }}
+        onScroll={(event) => {
+          savedDesktopHomeScroll = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+      >
         <View style={{ width: '100%', maxWidth: 1160, alignSelf: 'center', gap: 30 }}>
           <View style={[desk.row,{justifyContent:'space-between'}]}>
-            <View style={{flex:1,gap:8}}>
+            <View style={{flex:1,minWidth:0,gap:8}}>
               <Text accessibilityRole="header" style={desk.title}>{copy('What’s in your fridge?', '冰箱里有什么？')}</Text>
               <Text style={desk.text}>{copy('Start with a photo or tell me what you have.', '上传照片，或告诉我手边有哪些食材。')}</Text>
             </View>
@@ -1242,11 +1266,17 @@ export function RecipeListScreen() {
           {editorPick && (
             <TouchableOpacity accessibilityRole="button" onPress={() => handleRecipePress(editorPick)}
               style={{ flexDirection: 'row', backgroundColor: '#183e30', borderRadius: 18, overflow: 'hidden' }}>
-              <Image source={editorPick.localImage || {uri: editorPick.image}} style={{ width: '52%', height: Math.min(334, Math.max(264, viewport.height*0.37)) }} />
-              <View style={{ flex: 1, padding: 40, justifyContent: 'center', gap: 18 }}>
+              <RecipeImage
+                source={editorPick.localImage || (editorPick.image ? { uri: editorPick.image } : null)}
+                style={{ width: '52%', height: Math.min(334, Math.max(264, viewport.height*0.37)) }}
+                placeholderStyle={{ backgroundColor: '#2c5845' }}
+              />
+              <View style={{ flex: 1, minWidth: 0, padding: 40, justifyContent: 'center', gap: 18 }}>
                 <Text style={{ color: '#d6e6b1', letterSpacing: 3, fontSize: 12 }}>EDITOR’S PICK</Text>
-                <Text style={{ color: '#fffaf0', fontFamily: 'Georgia, serif', fontSize: columns === 4 ? 46 : 36 }}>{editorPick.title}</Text>
-                <Text style={{ color: '#fffaf0', fontSize: 16 }}>{formatTime(editorPick.prepTime + editorPick.cookTime)}   ·   {editorPick.calories} kcal     ↗</Text>
+                <Text numberOfLines={3} style={{ color: '#fffaf0', fontFamily: 'Georgia, serif', fontSize: columns === 4 ? 46 : 36, lineHeight: columns === 4 ? 54 : 43 }}>{editorPick.title}</Text>
+                <Text style={{ color: '#fffaf0', fontSize: 16 }}>
+                  {editorTime}{editorCalories ? `   ·   ${editorCalories}` : ''}{'     ↗'}
+                </Text>
               </View>
             </TouchableOpacity>
           )}
@@ -1258,16 +1288,25 @@ export function RecipeListScreen() {
                 <Text style={{fontSize:24,color:'#315b40'}}>→</Text>
               </TouchableOpacity>
               <View style={{flexDirection:'row',flexWrap:'wrap',gap:22}}>
-                {section.data.slice(0,columns).map(recipe => (
+                {section.data.slice(0,columns).map(recipe => {
+                  const calories = formatCalories(recipe);
+                  return (
                   <TouchableOpacity key={recipe.id} accessibilityRole="button" style={{width:span,gap:9}}
                     onPress={() => section.key === 'User Import' ? handleImportedRecipePress(recipe) : handleRecipePress(recipe)}>
                     <View style={{width:'100%',height:Math.round(span*0.68),borderRadius:14,overflow:'hidden',backgroundColor:'#eeeade'}}>
-                      <Image source={recipe.localImage || {uri:recipe.image}} resizeMode="cover" style={{width:'100%',height:'100%'}} />
+                      <RecipeImage
+                        source={recipe.localImage || (recipe.image ? { uri: recipe.image } : null)}
+                        style={{width:'100%',height:'100%'}}
+                        placeholderStyle={{width:'100%',height:'100%'}}
+                      />
                     </View>
-                    <Text style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31'}}>{recipe.title}</Text>
-                    <Text style={{color:'#58695d'}}>{formatTime(recipe.prepTime + recipe.cookTime)}   ·   {recipe.calories} kcal</Text>
+                    <Text numberOfLines={2} style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31',minHeight:46}}>{recipe.title}</Text>
+                    <Text style={{color:'#58695d'}}>
+                      {formatRecipeTime((recipe.prepTime || 0) + (recipe.cookTime || 0))}{calories ? `   ·   ${calories}` : ''}
+                    </Text>
                   </TouchableOpacity>
-                ))}
+                  );
+                })}
               </View>
             </View>
           ))}

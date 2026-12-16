@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,17 +9,23 @@ import {
   useWindowDimensions,
   Platform,
 } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Spacing, BorderRadius, Typography } from '../constants';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { RecipeImage } from '../components/RecipeImage';
+import { formatCalories } from '../utils/recipeDisplay';
 import type { RootStackParamList, Recipe } from '../types';
 import { getImportedRecipeAsRecipe } from '../services/api/recipeApi';
 
 const GRID_PADDING = Spacing.md;
 const GRID_GAP = Spacing.sm;
+const DESKTOP_GRID_GAP = 22;
+
+// Remember browsing offset per section so returning from a recipe restores the position.
+const sectionScrollOffsets = new Map<string, number>();
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type SectionDetailRouteProp = RouteProp<RootStackParamList, 'SectionDetail'>;
@@ -37,21 +43,22 @@ interface GridRecipeCardProps {
 
 function GridRecipeCard({ recipe, onPress }: GridRecipeCardProps) {
   const viewport = useWindowDimensions();
-  const imageSource = recipe.localImage ?? { uri: recipe.image };
+  const imageSource = recipe.localImage ?? (recipe.image ? { uri: recipe.image } : null);
   const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
+  const calories = formatCalories(recipe);
 
   if (Platform.OS === 'web' && viewport.width >= 900) {
-    return <TouchableOpacity onPress={onPress} accessibilityRole="button" style={{gap:8,marginBottom:22}}>
-      <View style={{width:'100%',aspectRatio:1.48,borderRadius:14,overflow:'hidden'}}>
-        <Image source={imageSource} resizeMode="cover" style={{width:'100%',height:'100%'}}/>
+    return <TouchableOpacity onPress={onPress} accessibilityRole="button" style={{gap:9}}>
+      <View style={{width:'100%',aspectRatio:1/0.68,borderRadius:14,overflow:'hidden',backgroundColor:'#eeeade'}}>
+        <RecipeImage source={imageSource} style={{width:'100%',height:'100%'}} placeholderStyle={{width:'100%',height:'100%'}}/>
       </View>
-      <Text style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31'}}>{recipe.title}</Text>
-      <Text style={{color:'#58695d'}}>{formatTime(totalTime)}   ·   {recipe.calories} kcal</Text>
+      <Text numberOfLines={2} style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31',minHeight:46}}>{recipe.title}</Text>
+      <Text style={{color:'#58695d'}}>{formatTime(totalTime)}{calories ? `   ·   ${calories}` : ''}</Text>
     </TouchableOpacity>
   }
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.9}>
-      <Image source={imageSource} style={styles.cardImage} />
+      <RecipeImage source={imageSource} style={styles.cardImage} placeholderStyle={styles.cardImage} />
       <LinearGradient
         colors={['transparent', 'rgba(0,0,0,0.7)']}
         style={styles.cardGradient}
@@ -84,13 +91,27 @@ export function SectionDetailScreen() {
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 900;
   const columns = desktop ? (width >= 1180 ? 4 : 3) : 2;
-  const available = desktop ? Math.min(width - 104, 1160) : width - GRID_PADDING * 2;
-  const cardWidth = (available - GRID_GAP * (columns - 1)) / columns;
+  const gap = desktop ? DESKTOP_GRID_GAP : GRID_GAP;
+  const available = desktop ? Math.min(width - 88, 1160) : width - GRID_PADDING * 2;
+  const cardWidth = (available - gap * (columns - 1)) / columns;
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<SectionDetailRouteProp>();
   const headerHeight = useBlurHeaderHeight();
+  const listRef = useRef<FlatList<Recipe>>(null);
 
   const { title, recipes, source } = route.params;
+  const scrollKey = source === 'imported' ? `imported:${title}` : title;
+
+  useFocusEffect(
+    useCallback(() => {
+      const savedY = sectionScrollOffsets.get(scrollKey) || 0;
+      if (savedY <= 0) return;
+      const timer = setTimeout(() => {
+        listRef.current?.scrollToOffset({ offset: savedY, animated: false });
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [scrollKey, columns])
+  );
 
   const handleRecipePress = async (recipe: Recipe) => {
     if (source === 'imported') {
@@ -108,17 +129,22 @@ export function SectionDetailScreen() {
   return (
     <BlurScreenWrapper title={title} showBackButton backButtonColor={Colors.text}>
       <FlatList
+        ref={listRef}
         style={desktop ? {backgroundColor:'#faf9f4'} : undefined}
         data={recipes}
         keyExtractor={(item) => item.id}
-        key={columns}
+        key={`${columns}-${gap}`}
         numColumns={columns}
         contentContainerStyle={[
           styles.gridContainer,
-          desktop && { width: available + GRID_PADDING * 2, alignSelf: 'center' },
+          desktop && { width: available + 88, alignSelf: 'center', paddingHorizontal: 44, gap },
           { paddingTop: headerHeight + Spacing.md },
         ]}
-        columnWrapperStyle={styles.row}
+        columnWrapperStyle={[styles.row, { gap }]}
+        onScroll={(event) => {
+          sectionScrollOffsets.set(scrollKey, event.nativeEvent.contentOffset.y);
+        }}
+        scrollEventThrottle={16}
         renderItem={({ item }) => (
           <View style={{width:cardWidth}}>
           <GridRecipeCard
@@ -139,10 +165,10 @@ const styles = StyleSheet.create({
   gridContainer: {
     paddingHorizontal: GRID_PADDING,
     paddingBottom: Spacing.xl,
+    gap: GRID_GAP,
   },
   row: {
     gap: GRID_GAP,
-    marginBottom: GRID_GAP,
   },
   card: {
     width: '100%',

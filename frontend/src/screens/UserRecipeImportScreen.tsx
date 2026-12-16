@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { DesktopFormPage } from '../components/DesktopFormPage';
+import { useDesktop } from '../components/KitchenDesktop';
 import { Colors, Spacing, BorderRadius, Typography, ComponentSize } from '../constants';
 import type { RootStackParamList } from '../types';
 import { importRecipeFromUrl, createRecipe } from '../services/api/recipeApi';
@@ -169,6 +171,7 @@ export function UserRecipeImportScreen() {
   const navigation = useNavigation<NavigationProp>();
   const insets = useSafeAreaInsets();
   const headerHeight = useBlurHeaderHeight();
+  const desktop = useDesktop();
   const accentColor = useMemo(() => '#F7945F', []);
 
   const [mode, setMode] = useState<ImportMode>('url');
@@ -790,13 +793,13 @@ export function UserRecipeImportScreen() {
 
   const disabledSave = !hasMinimalContent || isSaving || isImporting;
 
-  return (
-    <BlurScreenWrapper title="Import or create recipe" showBackButton>
+  const formBody = (
+    <>
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: headerHeight + Spacing.md,
+            paddingTop: desktop ? Spacing.lg : headerHeight + Spacing.md,
             paddingBottom: ComponentSize.listItemMinHeight + insets.bottom + Spacing.md,
           },
         ]}
@@ -809,7 +812,7 @@ export function UserRecipeImportScreen() {
         {renderCoverPanel()}
         {renderFormPanel()}
       </ScrollView>
-      <View style={styles.footer}>
+      <View style={[styles.footer, desktop && { position: 'relative', backgroundColor: 'transparent' }]}>
         <TouchableOpacity
           style={[styles.saveButton, disabledSave && styles.buttonDisabled]}
           onPress={handleSave}
@@ -827,6 +830,20 @@ export function UserRecipeImportScreen() {
           )}
         </TouchableOpacity>
       </View>
+    </>
+  );
+
+  if (desktop) {
+    return (
+      <DesktopFormPage title="Import or create recipe" active="Discover">
+        {formBody}
+      </DesktopFormPage>
+    );
+  }
+
+  return (
+    <BlurScreenWrapper title="Import or create recipe" showBackButton>
+      {formBody}
     </BlurScreenWrapper>
   );
 }

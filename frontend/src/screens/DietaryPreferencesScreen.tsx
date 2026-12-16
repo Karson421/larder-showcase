@@ -12,6 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { SymbolView } from 'expo-symbols';
 import { RadioButton, CaretRight } from 'phosphor-react-native';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { DesktopFormPage } from '../components/DesktopFormPage';
+import { useDesktop } from '../components/KitchenDesktop';
 import { CaloriePickerBottomSheet } from '../components/CaloriePickerBottomSheet';
 import {
   ALLERGY_OPTIONS,
@@ -92,6 +94,7 @@ export function DietaryPreferencesScreen() {
   const { t } = useTranslation();
   const headerHeight = useBlurHeaderHeight();
   const insets = useSafeAreaInsets();
+  const desktop = useDesktop();
   const [showCaloriePicker, setShowCaloriePicker] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -151,20 +154,14 @@ export function DietaryPreferencesScreen() {
   // Ensure calories always has a display value
   const displayCalories = form.calories || DEFAULT_CALORIES;
 
-  return (
-    <>
-      <BlurScreenWrapper
-        title={t('dietary.title')}
-        showBackButton
-        backButtonColor={Colors.text}
-      >
+  const formScroll = (
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,
             {
-              paddingTop: headerHeight + Spacing.md,
-              paddingBottom: insets.bottom + Spacing.md,
+              paddingTop: desktop ? Spacing.lg : headerHeight + Spacing.md,
+              paddingBottom: desktop ? 48 : insets.bottom + Spacing.md,
             },
           ]}
         >
@@ -222,7 +219,23 @@ export function DietaryPreferencesScreen() {
             </View>
           </View>
         </ScrollView>
-      </BlurScreenWrapper>
+  );
+
+  return (
+    <>
+      {desktop ? (
+        <DesktopFormPage title={t('dietary.title')} active="Profile">
+          {formScroll}
+        </DesktopFormPage>
+      ) : (
+        <BlurScreenWrapper
+          title={t('dietary.title')}
+          showBackButton
+          backButtonColor={Colors.text}
+        >
+          {formScroll}
+        </BlurScreenWrapper>
+      )}
 
       <CaloriePickerBottomSheet
         isVisible={showCaloriePicker}

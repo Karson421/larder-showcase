@@ -16,6 +16,8 @@ import {
 import { SymbolView } from 'expo-symbols';
 import { Colors, Spacing, Typography } from '../constants';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { DesktopFormPage } from '../components/DesktopFormPage';
+import { useDesktop } from '../components/KitchenDesktop';
 import { useBlurTabBarHeight } from '../navigation/BlurTabBar';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { useLanguage } from '../context/LanguageContext';
@@ -55,6 +57,7 @@ function SettingItem({ icon: Icon, sfSymbol, title, isLast, onPress }: SettingIt
 
 export function SettingsScreen() {
   const headerHeight = useBlurHeaderHeight();
+  const desktop = useDesktop();
   const tabBarHeight = useBlurTabBarHeight();
   const { t } = useTranslation();
   const { currentLanguage, supportedLanguages } = useLanguage();
@@ -66,13 +69,11 @@ export function SettingsScreen() {
     setShowLanguageSelector(true);
   }, []);
 
-  return (
-    <>
-      <BlurScreenWrapper title={t('settings.title')}>
+  const formScroll = (
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingTop: headerHeight, paddingBottom: tabBarHeight },
+            { paddingTop: desktop ? 24 : headerHeight, paddingBottom: desktop ? 48 : tabBarHeight },
           ]}
         >
           <SettingItem
@@ -83,7 +84,19 @@ export function SettingsScreen() {
             isLast
           />
         </ScrollView>
-      </BlurScreenWrapper>
+  );
+
+  return (
+    <>
+      {desktop ? (
+        <DesktopFormPage title={t('settings.title')} active="Profile">
+          {formScroll}
+        </DesktopFormPage>
+      ) : (
+        <BlurScreenWrapper title={t('settings.title')}>
+          {formScroll}
+        </BlurScreenWrapper>
+      )}
 
       <LanguageSelector
         visible={showLanguageSelector}

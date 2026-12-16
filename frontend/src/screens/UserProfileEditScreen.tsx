@@ -14,6 +14,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { DesktopFormPage } from '../components/DesktopFormPage';
+import { useDesktop } from '../components/KitchenDesktop';
 import { useBlurTabBarHeight } from '../navigation/BlurTabBar';
 import {
   ALLERGY_OPTIONS,
@@ -165,15 +167,15 @@ export function UserProfileEditScreen() {
   }, [form, navigation, t]);
 
   const headerTitle = useMemo(() => t('profile.editProfile'), [t]);
+  const desktop = useDesktop();
 
-  return (
-    <BlurScreenWrapper title={headerTitle} showBackButton>
+  const formScroll = (
       <ScrollView
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: headerHeight + Spacing.md,
-            paddingBottom: tabBarHeight + insets.bottom + Spacing.lg,
+            paddingTop: desktop ? Spacing.lg : headerHeight + Spacing.md,
+            paddingBottom: desktop ? 48 : tabBarHeight + insets.bottom + Spacing.lg,
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -299,6 +301,19 @@ export function UserProfileEditScreen() {
           </>
         )}
       </ScrollView>
+  );
+
+  if (desktop) {
+    return (
+      <DesktopFormPage title={headerTitle} active="Profile">
+        {formScroll}
+      </DesktopFormPage>
+    );
+  }
+
+  return (
+    <BlurScreenWrapper title={headerTitle} showBackButton>
+      {formScroll}
     </BlurScreenWrapper>
   );
 }

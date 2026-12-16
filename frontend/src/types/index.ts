@@ -40,6 +40,8 @@ export interface GroceryItem {
   quantity?: number;
   unit?: string;
   isCompleted: boolean;
+  /** Recipe this entry was added from (local-only metadata for grouping/context). */
+  sourceRecipe?: string;
 }
 
 export interface MealPlan {

@@ -12,6 +12,7 @@ import {
   createScheduledRecipe,
   deleteScheduledRecipe,
   getScheduledRecipes,
+  updateScheduledRecipe,
   type ScheduledRecipeResponse,
 } from '../services/api/scheduledRecipesApi';
 import { getUserId } from '../services/session';
@@ -32,10 +33,21 @@ export interface QueueItem {
 
 interface QueueContextType {
   queue: QueueItem[];
-  addToQueue: (recipe: Recipe, scheduledFor?: Date) => void;
+  addToQueue: (recipe: Recipe, scheduledFor?: Date) => number;
+  rescheduleQueueItem: (recipeId: string, addedAt: number, scheduledFor?: number) => void;
+  restoreQueueItem: (item: QueueItem) => void;
   removeFromQueue: (index: number) => void;
   removeFromQueueById: (recipeId: string, addedAt: number) => void;
   clearQueue: () => void;
+}
+
+function sortQueue(items: QueueItem[]): QueueItem[] {
+  return [...items].sort((a, b) => {
+    if (!a.scheduledFor && !b.scheduledFor) return 0;
+    if (!a.scheduledFor) return 1;
+    if (!b.scheduledFor) return -1;
+    return a.scheduledFor - b.scheduledFor;
+  });
 }
 
 function parseServerTime(value?: string): number | null {
@@ -387,7 +399,73 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         return a.scheduledFor - b.scheduledFor;
       });
     });
+    return now;
   }, [syncScheduledCreate]);
+
+  const rescheduleQueueItem = useCallback((recipeId: string, addedAt: number, scheduledFor?: number) => {
+    const target = queue.find(
+      (item) => item.recipe.id === recipeId && item.addedAt === addedAt
+    );
+    if (!target) return;
+
+    const clientUpdatedAt = Date.now();
+    const next: QueueItem = {
+      ...target,
+      scheduledFor,
+      clientUpdatedAt,
+      syncStatus: scheduledFor ? (target.scheduledId ? 'synced' : 'pending') : undefined,
+    };
+
+    if (!scheduledFor && target.scheduledId) {
+      const previousScheduledId = target.scheduledId;
+      next.scheduledId = undefined;
+      next.serverUpdatedAt = undefined;
+      void requestScheduledDelete(previousScheduledId);
+    }
+
+    if (scheduledFor && target.scheduledId) {
+      const scheduledId = target.scheduledId;
+      void updateScheduledRecipe({
+        id: scheduledId,
+        scheduledAt: new Date(scheduledFor).toISOString(),
+        clientUpdatedAt: new Date(clientUpdatedAt).toISOString(),
+      })
+        .then((updated) => {
+          setQueue((prev) =>
+            prev.map((entry) =>
+              entry.recipe.id === recipeId && entry.addedAt === addedAt
+                ? { ...entry, serverUpdatedAt: updated.updatedAt, syncStatus: 'synced' as const }
+                : entry
+            )
+          );
+        })
+        .catch((error) => {
+          console.warn('Failed to update scheduled recipe:', error);
+        });
+    }
+
+    setQueue((prev) => sortQueue(prev.map((entry) => (
+      entry.recipe.id === recipeId && entry.addedAt === addedAt ? next : entry
+    ))));
+  }, [queue, requestScheduledDelete]);
+
+  const restoreQueueItem = useCallback((item: QueueItem) => {
+    setQueue((prev) => {
+      const exists = prev.some(
+        (entry) => entry.recipe.id === item.recipe.id && entry.addedAt === item.addedAt
+      );
+      if (exists) return prev;
+      // Re-queue scheduled meals so the sync effect recreates them on the server.
+      const restored: QueueItem = {
+        ...item,
+        scheduledId: undefined,
+        serverUpdatedAt: undefined,
+        clientUpdatedAt: Date.now(),
+        syncStatus: item.scheduledFor ? 'pending' : undefined,
+      };
+      return sortQueue([...prev, restored]);
+    });
+  }, []);
 
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => prev.filter((_, i) => i !== index));
@@ -411,7 +489,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <QueueContext.Provider value={{ queue, addToQueue, removeFromQueue, removeFromQueueById, clearQueue }}>
+    <QueueContext.Provider value={{ queue, addToQueue, rescheduleQueueItem, restoreQueueItem, removeFromQueue, removeFromQueueById, clearQueue }}>
       {children}
     </QueueContext.Provider>
   );

@@ -15,6 +15,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, Link, X } from 'lucide-react-native';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
+import { DesktopFormPage } from '../components/DesktopFormPage';
+import { useDesktop } from '../components/KitchenDesktop';
 import { ConfirmationBottomSheet } from '../components/ConfirmationBottomSheet';
 import { Colors, Spacing, BorderRadius, Typography, ComponentSize } from '../constants';
 import { importRecipeFromUrl } from '../services/api/recipeApi';
@@ -240,6 +242,7 @@ export function UrlImportScreen() {
     const navigation = useNavigation<NavigationProp>();
     const insets = useSafeAreaInsets();
     const headerHeight = useBlurHeaderHeight();
+    const desktop = useDesktop();
     const accentColor = useMemo(() => '#F7945F', []);
 
     const [url, setUrl] = useState('');
@@ -307,14 +310,13 @@ export function UrlImportScreen() {
         setIsConfirmSheetVisible(false);
     }, []);
 
-    return (
-        <BlurScreenWrapper title="Import Recipe" showBackButton>
+    const formScroll = (
             <ScrollView
                 contentContainerStyle={[
                     styles.scrollContent,
                     {
-                        paddingTop: headerHeight + Spacing.md,
-                        paddingBottom: ComponentSize.listItemMinHeight + insets.bottom,
+                        paddingTop: desktop ? Spacing.lg : headerHeight + Spacing.md,
+                        paddingBottom: desktop ? 48 : ComponentSize.listItemMinHeight + insets.bottom,
                     },
                 ]}
                 keyboardShouldPersistTaps="handled"
@@ -381,6 +383,19 @@ export function UrlImportScreen() {
                     </Text>
                 </View>
             </ScrollView>
+    );
+
+    return (
+        <>
+            {desktop ? (
+                <DesktopFormPage title="Import Recipe" active="Discover">
+                    {formScroll}
+                </DesktopFormPage>
+            ) : (
+                <BlurScreenWrapper title="Import Recipe" showBackButton>
+                    {formScroll}
+                </BlurScreenWrapper>
+            )}
             <ConfirmationBottomSheet
                 isVisible={isConfirmSheetVisible}
                 title="Import Recipe"
@@ -390,7 +405,7 @@ export function UrlImportScreen() {
                 onClose={handleCancelImport}
                 onConfirm={handleConfirmImport}
             />
-        </BlurScreenWrapper>
+        </>
     );
 }
 
