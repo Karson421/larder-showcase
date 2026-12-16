@@ -10,7 +10,7 @@ export function detectSwipe(
   previousLandmarks: HandLandmarks[],
   sensitivity: number,
   baseThreshold: number
-): GestureType | null {
+): 'swipe_up' | 'swipe_down' | 'swipe_left' | 'swipe_right' | null {
   // 需要至少3帧历史数据，确保有足够的移动轨迹
   if (previousLandmarks.length < 3) return null;
 
@@ -47,14 +47,14 @@ export function detectSwipe(
 
   // 如果垂直移动更明显
   if (absDeltaY > absDeltaX * directionRatio && absDeltaY > dynamicThreshold) {
-    if (deltaY < -dynamicThreshold) return GESTURE_TYPES.SWIPE_UP;
-    if (deltaY > dynamicThreshold) return GESTURE_TYPES.SWIPE_DOWN;
+    if (deltaY < -dynamicThreshold) return 'swipe_up';
+    if (deltaY > dynamicThreshold) return 'swipe_down';
   }
 
   // 如果水平移动更明显
   if (absDeltaX > absDeltaY * directionRatio && absDeltaX > dynamicThreshold) {
-    if (deltaX < -dynamicThreshold) return GESTURE_TYPES.SWIPE_LEFT;
-    if (deltaX > dynamicThreshold) return GESTURE_TYPES.SWIPE_RIGHT;
+    if (deltaX < -dynamicThreshold) return 'swipe_left';
+    if (deltaX > dynamicThreshold) return 'swipe_right';
   }
 
   return null;

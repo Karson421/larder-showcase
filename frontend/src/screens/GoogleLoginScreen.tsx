@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
   Dimensions,
+  Platform,
 } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -46,18 +47,19 @@ export function GoogleLoginScreen() {
   const isExpoGo = Constants.appOwnership === 'expo';
   const useProxy = __DEV__ && isExpoGo;
 
-  const player = useVideoPlayer(videoSource, (player) => {
+  const player = useVideoPlayer(Platform.OS === 'web' ? null : videoSource, (player) => {
     player.loop = true;
-    player.muted = false;
+    player.muted = Platform.OS === 'web';
     player.volume = 0.3;
-    player.play();
   });
 
   // Pause video when screen loses focus, resume when focused
   useFocusEffect(
     useCallback(() => {
+      if (Platform.OS === 'web') return;
       try {
-        player.play();
+        const playback = player.play() as unknown as Promise<void> | undefined;
+        playback?.catch(() => {});
       } catch {}
       return () => {
         try {
@@ -189,12 +191,14 @@ export function GoogleLoginScreen() {
   return (
     <View style={styles.container}>
       {/* Video Background */}
-      <VideoView
+      {Platform.OS === 'web' ? <video autoPlay muted loop playsInline
+        src={typeof videoSource === "string" ? videoSource : videoSource.uri}
+        style={{position:'absolute',width:'100%',height:'100%',objectFit:'cover'}}/> : <VideoView
         player={player}
         style={styles.video}
         contentFit="cover"
         nativeControls={false}
-      />
+      />}
 
       {/* Gradient Overlay */}
       <LinearGradient

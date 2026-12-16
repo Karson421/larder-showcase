@@ -1,8 +1,9 @@
+import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React, { useRef, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  FlatList,
+  FlatList, TextInput,
   TouchableOpacity,
   StyleSheet,
   Platform,
@@ -272,10 +273,14 @@ interface MergedGroceryItem {
 
 export function GroceryScreen() {
   const { t } = useTranslation();
+  const desktop = useDesktop();
+  const copy = useCopy();
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const headerHeight = useBlurHeaderHeight();
   const tabBarHeight = useBlurTabBarHeight();
-  const { items, toggleItem, removeFromGrocery, clearGrocery, refreshItems, isLoading } = useGrocery();
+  const [draft,setDraft]=useState('');
+  const [hideDone,setHideDone]=useState(false);
+  const { items, addToGrocery, toggleItem, removeFromGrocery, clearGrocery, refreshItems, isLoading } = useGrocery();
   const [isClearSheetVisible, setIsClearSheetVisible] = useState(false);
   const swipeableRefs = useRef<Map<string, SwipeableMethods | null>>(new Map());
   const openSwipeableId = useRef<string | null>(null);
@@ -580,6 +585,14 @@ export function GroceryScreen() {
       quantityText = `(${t('grocery.merged')})`;
     }
 
+    if(desktop) return <View style={[desk.row,{paddingVertical:12,borderBottomWidth:1,borderColor:'#e8ece3'}]}>
+      <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:item.isCompleted}} style={[desk.row,{flex:1,minHeight:44}]} onPress={()=>handleItemPress(item)}>
+        <Text style={{color:'#215d3b',fontSize:22}}>{item.isCompleted?'✓':'○'}</Text>
+        <Text style={[desk.text,{flex:1,textDecorationLine:item.isCompleted?'line-through':'none'}]}>{item.name}</Text>
+        <Text style={desk.text}>{quantityText}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={copy('Remove ','移除')+item.name} style={{padding:12}} onPress={()=>handleRemoveItem(item)}><Trash size={19} color="#637866"/></TouchableOpacity>
+    </View>;
     return (
       <ReanimatedSwipeable
         ref={((ref: SwipeableMethods | null) => {
@@ -693,6 +706,35 @@ export function GroceryScreen() {
 
   if (__DEV__) {
     console.log('[GroceryScreen] Render - isLoading:', isLoading, 'items.length:', items.length, 'mergedItems.length:', mergedItems.length);
+  }
+
+  if(desktop){
+    const left=mergedItems.filter(item=>!item.isCompleted);
+    const submit=()=>{if(draft.trim()){void addToGrocery(draft.trim());setDraft('')}};
+    const purchased=mergedItems.length-left.length;
+    return <View style={desk.page}><View style={[desk.inner,{maxWidth:820,gap:20}]}>
+      <View style={[desk.row,{justifyContent:'space-between'}]}>
+        <Text style={desk.title}>{copy('Groceries','购物清单')}</Text>
+        {mergedItems.length>0 && <Text style={desk.text}>{purchased} / {mergedItems.length} {copy('purchased','已购')}</Text>}
+      </View>
+      <View style={{height:5,borderRadius:4,backgroundColor:'#e5e8df',overflow:'hidden'}}>
+        <View style={{backgroundColor:'#417550',height:5,width:mergedItems.length ? (100*purchased/mergedItems.length+'%') as `${number}%` : 0}}/>
+      </View>
+      <View style={[desk.row,{padding:8,borderWidth:1,borderColor:'#dce2d6',backgroundColor:'white',borderRadius:16}]}>
+        <TextInput placeholder={copy('Add an ingredient','添加食材')} placeholderTextColor="#657467" style={[desk.text,{flex:1,padding:12}]} value={draft} onChangeText={setDraft} onSubmitEditing={submit}/>
+        <Action selected label={copy('Add','添加')} onPress={submit}/>
+      </View>
+      {mergedItems.length>0 && <View style={desk.row}>
+        <Text style={[desk.text,{flex:1}]}>{copy('To buy','待购买')} · {left.length}</Text>
+        <Action label={hideDone?copy('Show all','显示全部'):copy('Hide purchased','隐藏已购')} onPress={()=>setHideDone(!hideDone)}/>
+      </View>}
+      <FlatList style={{flex:1}} data={hideDone?left:mergedItems} keyExtractor={item=>item.id} renderItem={renderItem}
+        ListEmptyComponent={<View style={{alignItems:'center',paddingTop:48,gap:14}}>
+          <Text style={[desk.title,{fontSize:28}]}>{mergedItems.length?copy('All done.','全部购齐。'):copy('What do you need?','今天需要买些什么？')}</Text>
+          <Text style={desk.text}>{mergedItems.length?copy('Everything on your list is checked off.','所有食材已勾选。'):copy('Type an ingredient above or add a recipe’s ingredients in one go.','直接输入食材，或从食谱一次加入所需食材。')}</Text>
+          {!mergedItems.length && <Action label={copy('Browse recipes','浏览食谱')} onPress={()=>navigation.navigate('Discover')}/>}
+        </View>}/>
+    </View></View>
   }
 
   return (

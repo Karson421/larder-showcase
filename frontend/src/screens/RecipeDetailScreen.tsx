@@ -6,7 +6,7 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   Platform,
   LayoutAnimation,
   UIManager,
@@ -45,8 +45,8 @@ import { getAuthToken } from '../services/session';
 import { isAIRecipeId, saveLocalAIRecipe } from '../services/localAIRecipes';
 import * as ImagePicker from 'expo-image-picker';
 
-const { width, height } = Dimensions.get('window');
-const HERO_HEIGHT = height * 0.5;
+
+
 const RECENT_LOCAL_LIMIT = 20;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type DetailRouteProp = RouteProp<RootStackParamList, 'RecipeDetail'>;
@@ -120,6 +120,12 @@ function formatScheduledTimeShort(date: Date): string {
 }
 
 export function RecipeDetailScreen() {
+  const [mealTime,setMealTime]=useState('');
+  const [scheduled,setScheduled]=useState(false);
+  const viewport = useWindowDimensions();
+  const inset = Math.max(32, (viewport.width - 1180) / 2);
+  const photoWidth = Math.min(530, (viewport.width - inset * 2) * 0.45);
+  const desktop = Platform.OS === 'web' && viewport.width >= 900;
   const { t, i18n } = useTranslation();
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<DetailRouteProp>();
@@ -441,7 +447,7 @@ export function RecipeDetailScreen() {
         }
       >
         {/* Fixed Hero Section */}
-        <View style={styles.heroContainer}>
+        <View style={[styles.heroContainer, desktop ? {right:undefined,top:96,left:inset,width:photoWidth,height:Math.min(photoWidth*1.05,Math.max(320,viewport.height-132)),borderRadius:20,overflow:'hidden'} : {height:viewport.height/2}]}>
           <Image
             source={recipe.localImage || { uri: recipe.image }}
             style={styles.heroImage}
@@ -502,8 +508,8 @@ export function RecipeDetailScreen() {
 
         {/* Scrollable Content Cards */}
         <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          style={[styles.scrollView, desktop && {marginLeft:inset+photoWidth+20,marginRight:inset}]}
+          contentContainerStyle={{paddingTop: desktop ? 76 : viewport.height/2 - Spacing.lg}}
           showsVerticalScrollIndicator={false}
           bounces={false}
           overScrollMode="never"
@@ -519,7 +525,7 @@ export function RecipeDetailScreen() {
                 <Text style={styles.actionButtonText}>{t('recipes.start')}</Text>
               </TouchableOpacity>
               <View style={styles.actionButtonsSpacer} />
-              <TouchableOpacity
+              {!desktop && <TouchableOpacity
                 style={[styles.iconButton, { backgroundColor: '#FAEAD1' }]}
                 onPress={handleCalendarPress}
               >
@@ -528,7 +534,7 @@ export function RecipeDetailScreen() {
                 ) : (
                   <CalendarPlus size={22} color="#FFBB38" weight="fill" />
                 )}
-              </TouchableOpacity>
+              </TouchableOpacity>}
               <TouchableOpacity
                 style={[styles.iconButton, { backgroundColor: '#DFE1F5', marginLeft: 4 }]}
                 onPress={() => navigation.navigate('AIModal', { recipe })}
@@ -541,6 +547,17 @@ export function RecipeDetailScreen() {
               </TouchableOpacity>
             </View>
 
+            {desktop && <View style={{flexDirection:'row',gap:12,flexWrap:'wrap',alignItems:'center',marginBottom:18}}>
+              <input aria-label="Meal date and time" type="datetime-local" value={mealTime}
+                style={{padding:12,borderRadius:12,border:'1px solid #cbd5ca',fontSize:16,color:'#204938'}}
+                onChange={event=>{setMealTime(event.target.value);setScheduled(false)}}/>
+              <button disabled={!mealTime || scheduled || !(Date.parse(mealTime)>Date.now())}
+                style={{background:mealTime && Date.parse(mealTime)>Date.now()?'#204938':'#66786c',color:'white',padding:'14px 22px',border:0,borderRadius:24,cursor:'pointer'}}
+                onClick={()=>{handleScheduleSelect(new Date(mealTime),false);setScheduled(true)}}>
+                {scheduled?'Added to plan ✓':'Schedule'}
+              </button>
+              {mealTime && !scheduled && Date.parse(mealTime)<=Date.now() && <Text>Choose a future time.</Text>}
+            </View>}
             {detailsReady ? (
               <>
                 <View style={styles.sectionHeader}>
@@ -688,7 +705,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: HERO_HEIGHT,
+
   },
   heroImage: {
     width: '100%',
@@ -749,7 +766,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingTop: HERO_HEIGHT - Spacing.lg,
+
   },
   // Content Section
   contentContainer: {

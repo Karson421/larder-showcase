@@ -60,7 +60,7 @@ export function BlurScreenWrapper({ title, children, showBackButton = false, hea
 
           {/* Blur background */}
           {useBlurHeader && (
-            <MaskedView
+             Platform.OS === 'web' ? <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:'#faf9f4'}]} /> : <MaskedView
               maskElement={
                 <LinearGradient
                   locations={locations as [number, number, ...number[]]}

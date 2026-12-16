@@ -1,3 +1,5 @@
+import { DEV_MODE } from '../config/devMode';
+import { localImageRecipeIds } from '../data/homePageData';
 import * as SQLite from 'expo-sqlite';
 import { seedDietaryPreferences } from './dietarySeeds';
 import { convertRecipes, IMPORT_USER_ID } from '../data/convertRecipes';
@@ -36,7 +38,7 @@ export async function seedDatabase(db: SQLite.SQLiteDatabase) {
     }
 
     const { recipeRows, ingredientRows, recipeIngredientRows, stepRows } =
-      convertRecipes();
+      convertRecipes(DEV_MODE ? new Set(localImageRecipeIds) : undefined);
     const recipeIngredientsByRecipe = recipeIngredientRows.reduce(
       (acc, ri) => {
         const list = acc.get(ri.recipe_id) ?? [];
@@ -253,7 +255,7 @@ export async function seedDatabase(db: SQLite.SQLiteDatabase) {
 
     console.log('[DB] seed completed');
   } catch (seedErr) {
-    console.error('[DB] seed failed', seedErr);
+    throw seedErr;
   }
 }
 

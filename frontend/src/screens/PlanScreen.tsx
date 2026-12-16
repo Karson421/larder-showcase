@@ -1,8 +1,9 @@
+import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
-  FlatList,
+  FlatList, ScrollView,
   TouchableOpacity,
   Image,
   StyleSheet,
@@ -100,10 +101,14 @@ type ViewMode = 'upcoming' | 'past';
 
 export function PlanScreen() {
   const { t } = useTranslation();
+  const desktop = useDesktop();
+  const copy = useCopy();
   const navigation = useNavigation<NavigationProp>();
   const tabNavigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const headerHeight = useBlurHeaderHeight();
   const tabBarHeight = useBlurTabBarHeight();
+  const [week,setWeek] = useState(0);
+  const [day,setDay] = useState((new Date().getDay()+6)%7);
   const { queue, removeFromQueueById } = useQueue();
   const [viewMode, setViewMode] = useState<ViewMode>('upcoming');
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -507,6 +512,42 @@ export function PlanScreen() {
       )}
     </View>
   );
+
+  if (desktop) {
+    const today = new Date();
+    const days = Array.from({length:7},(_,i)=>new Date(today.getFullYear(),today.getMonth(),today.getDate()-(today.getDay()+6)%7+week*7+i));
+    const meals = days.map(date=>queue.filter(item=>item.scheduledFor && new Date(item.scheduledFor).toDateString()===date.toDateString()).sort((a,b)=>a.scheduledFor!-b.scheduledFor!));
+    const list = day===7 ? queue.filter(item=>!item.scheduledFor) : meals[day];
+    const label = (date:Date)=>date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+    return <View style={desk.page}><View style={desk.inner}>
+      <View style={desk.row}>
+        <Text style={[desk.title,{flex:1}]}>{copy('Week plan','周计划')}</Text>
+        <Action label="←" onPress={()=>setWeek(week-1)}/>
+        <Text style={desk.text}>{label(days[0])} – {label(days[6])}</Text>
+        <Action label="→" onPress={()=>setWeek(week+1)}/>
+        <Action label={copy('Today','今天')} onPress={()=>{setWeek(0);setDay((today.getDay()+6)%7)}}/>
+      </View>
+      <View style={desk.row}>{days.map((date,i)=>
+        <TouchableOpacity accessibilityRole="button" key={i} onPress={()=>setDay(i)}
+          style={{flex:1,padding:16,gap:9,borderRadius:18,backgroundColor:i===day?'#183e30':'white'}}>
+          <Text style={{color:i===day?'white':'#526650'}}>{date.toLocaleDateString(undefined,{weekday:'short'})}</Text>
+          <Text style={{fontSize:30,fontFamily:'Georgia, serif',color:i===day?'white':'#183e30'}}>{date.getDate()}</Text>
+          <Text numberOfLines={1} style={{color:i===day?'#d6e6b1':'#486352'}}>{meals[i].length || '—'}</Text>
+        </TouchableOpacity>)}</View>
+      <View style={desk.row}><Text style={[desk.text,{flex:1}]}>{day===7 ? copy('Unscheduled','待安排') : days[day].toLocaleDateString(undefined,{dateStyle:'full'})}</Text>
+        <Action label={copy('Unscheduled','待安排')} selected={day===7} onPress={()=>setDay(7)}/>
+        <Action label={copy('Browse recipes','浏览食谱')} selected onPress={()=>tabNavigation.navigate('Discover')}/></View>
+      <ScrollView contentContainerStyle={{gap:12}}>
+        {!list.length && <View style={desk.panel}><Text style={desk.text}>{copy('No meals here yet. Open a recipe and choose Schedule to plan a meal.','暂无餐食。打开食谱，选择安排时间即可添加。')}</Text></View>}
+        {list.map(item=><View key={item.addedAt+item.recipe.id} style={[desk.panel,desk.row]}>
+          <Text style={desk.text}>{item.scheduledFor ? new Date(item.scheduledFor).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : '—'}</Text>
+          <TouchableOpacity style={{flex:1}} onPress={()=>handleRecipePress(item.recipe)}><Text style={desk.text}>{item.recipe.title}</Text></TouchableOpacity>
+          <Action label={copy('Cook','开始烹饪')} onPress={()=>handlePlayPress(item.recipe)}/>
+          <Action label={copy('Remove','移除')} onPress={()=>removeFromQueueById(item.recipe.id,item.addedAt)}/>
+        </View>)}
+      </ScrollView>
+    </View></View>
+  }
 
   return (
     <BlurScreenWrapper title={t('navigation.tabs.queue')}>

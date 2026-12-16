@@ -1,3 +1,5 @@
+import * as ImagePicker from 'expo-image-picker';
+import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -8,7 +10,7 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   Platform,
   ActivityIndicator,
   RefreshControl,
@@ -52,12 +54,12 @@ import { getEditorRecommendation } from '../services/api/editorRecommendationsAp
 import { featuredRecipe, devModeSections } from '../data/homePageData';
 import { DEV_MODE } from '../config/devMode';
 
-const { width } = Dimensions.get('window');
+
 const ASPECT_RATIO = 1.4;
 
 // Featured card: full width with 1.5:1 ratio
-const FEATURED_WIDTH = width - Spacing.md * 2;
-const FEATURED_HEIGHT = FEATURED_WIDTH * ASPECT_RATIO;
+
+
 
 // Regular cards: vertical with 1.4:1 ratio
 const CARD_WIDTH = 160;
@@ -1216,6 +1218,64 @@ export function RecipeListScreen() {
     }
   };
 
+  const copy = useCopy();
+  const viewport = useWindowDimensions();
+  if (Platform.OS === 'web' && viewport.width >= 900) {
+    const columns = viewport.width >= 1180 ? 4 : 3;
+    const span = (Math.min(viewport.width - 104, 1160) - (columns - 1) * 22) / columns;
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: '#faf9f4' }}
+        contentContainerStyle={{ paddingVertical: 30, paddingBottom: 72, paddingHorizontal: 44 }}>
+        <View style={{ width: '100%', maxWidth: 1160, alignSelf: 'center', gap: 30 }}>
+          <View style={[desk.row,{justifyContent:'space-between'}]}>
+            <View style={{flex:1,gap:8}}>
+              <Text accessibilityRole="header" style={desk.title}>{copy('What’s in your fridge?', '冰箱里有什么？')}</Text>
+              <Text style={desk.text}>{copy('Start with a photo or tell me what you have.', '上传照片，或告诉我手边有哪些食材。')}</Text>
+            </View>
+            <Action label={copy('✦  Ask AI','✦  问 AI')} onPress={()=>navigation.navigate('AIModal')}/>
+            <Action label={copy('＋  Add fridge photo','＋  上传冰箱照片')} selected onPress={async()=>{
+
+              const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.8});
+              if(!result.canceled) navigation.navigate('AIModal',{images:[result.assets[0].uri]});
+            }}/>
+          </View>
+          {editorPick && (
+            <TouchableOpacity accessibilityRole="button" onPress={() => handleRecipePress(editorPick)}
+              style={{ flexDirection: 'row', backgroundColor: '#183e30', borderRadius: 18, overflow: 'hidden' }}>
+              <Image source={editorPick.localImage || {uri: editorPick.image}} style={{ width: '52%', height: Math.min(334, Math.max(264, viewport.height*0.37)) }} />
+              <View style={{ flex: 1, padding: 40, justifyContent: 'center', gap: 18 }}>
+                <Text style={{ color: '#d6e6b1', letterSpacing: 3, fontSize: 12 }}>EDITOR’S PICK</Text>
+                <Text style={{ color: '#fffaf0', fontFamily: 'Georgia, serif', fontSize: columns === 4 ? 46 : 36 }}>{editorPick.title}</Text>
+                <Text style={{ color: '#fffaf0', fontSize: 16 }}>{formatTime(editorPick.prepTime + editorPick.cookTime)}   ·   {editorPick.calories} kcal     ↗</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+          {sections.map(section => section.data.length > 0 && (
+            <View key={section.key} style={{gap: 18}}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => handleSectionPress(section.title, section.key)}
+                style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
+                <Text style={{fontFamily:'Georgia, serif',fontSize:30,color:'#203e31'}}>{section.title}</Text>
+                <Text style={{fontSize:24,color:'#315b40'}}>→</Text>
+              </TouchableOpacity>
+              <View style={{flexDirection:'row',flexWrap:'wrap',gap:22}}>
+                {section.data.slice(0,columns).map(recipe => (
+                  <TouchableOpacity key={recipe.id} accessibilityRole="button" style={{width:span,gap:9}}
+                    onPress={() => section.key === 'User Import' ? handleImportedRecipePress(recipe) : handleRecipePress(recipe)}>
+                    <View style={{width:'100%',height:Math.round(span*0.68),borderRadius:14,overflow:'hidden',backgroundColor:'#eeeade'}}>
+                      <Image source={recipe.localImage || {uri:recipe.image}} resizeMode="cover" style={{width:'100%',height:'100%'}} />
+                    </View>
+                    <Text style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31'}}>{recipe.title}</Text>
+                    <Text style={{color:'#58695d'}}>{formatTime(recipe.prepTime + recipe.cookTime)}   ·   {recipe.calories} kcal</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <BlurScreenWrapper title={t('navigation.tabs.discover')}>
       {isBottomRefreshing ? (
@@ -1284,8 +1344,8 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.lg,
   },
   featuredCard: {
-    width: FEATURED_WIDTH,
-    height: FEATURED_HEIGHT,
+    width: '100%',
+    aspectRatio: 1 / ASPECT_RATIO,
     borderRadius: BorderRadius.xl,
     borderCurve: 'continuous',
     overflow: 'hidden',

@@ -6,7 +6,8 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
+  Platform,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,13 +18,8 @@ import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreen
 import type { RootStackParamList, Recipe } from '../types';
 import { getImportedRecipeAsRecipe } from '../services/api/recipeApi';
 
-const { width } = Dimensions.get('window');
-
-// Two-column grid: card width = (screen width - padding - gap) / 2
 const GRID_PADDING = Spacing.md;
 const GRID_GAP = Spacing.sm;
-const CARD_WIDTH = (width - GRID_PADDING * 2 - GRID_GAP) / 2;
-const CARD_HEIGHT = CARD_WIDTH * 1.4;
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type SectionDetailRouteProp = RouteProp<RootStackParamList, 'SectionDetail'>;
@@ -40,9 +36,19 @@ interface GridRecipeCardProps {
 }
 
 function GridRecipeCard({ recipe, onPress }: GridRecipeCardProps) {
+  const viewport = useWindowDimensions();
   const imageSource = recipe.localImage ?? { uri: recipe.image };
   const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
 
+  if (Platform.OS === 'web' && viewport.width >= 900) {
+    return <TouchableOpacity onPress={onPress} accessibilityRole="button" style={{gap:8,marginBottom:22}}>
+      <View style={{width:'100%',aspectRatio:1.48,borderRadius:14,overflow:'hidden'}}>
+        <Image source={imageSource} resizeMode="cover" style={{width:'100%',height:'100%'}}/>
+      </View>
+      <Text style={{fontSize:18,lineHeight:23,fontWeight:'600',color:'#203e31'}}>{recipe.title}</Text>
+      <Text style={{color:'#58695d'}}>{formatTime(totalTime)}   ·   {recipe.calories} kcal</Text>
+    </TouchableOpacity>
+  }
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.9}>
       <Image source={imageSource} style={styles.cardImage} />
@@ -75,6 +81,11 @@ function GridRecipeCard({ recipe, onPress }: GridRecipeCardProps) {
 }
 
 export function SectionDetailScreen() {
+  const { width } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && width >= 900;
+  const columns = desktop ? (width >= 1180 ? 4 : 3) : 2;
+  const available = desktop ? Math.min(width - 104, 1160) : width - GRID_PADDING * 2;
+  const cardWidth = (available - GRID_GAP * (columns - 1)) / columns;
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<SectionDetailRouteProp>();
   const headerHeight = useBlurHeaderHeight();
@@ -97,21 +108,26 @@ export function SectionDetailScreen() {
   return (
     <BlurScreenWrapper title={title} showBackButton backButtonColor={Colors.text}>
       <FlatList
+        style={desktop ? {backgroundColor:'#faf9f4'} : undefined}
         data={recipes}
         keyExtractor={(item) => item.id}
-        numColumns={2}
+        key={columns}
+        numColumns={columns}
         contentContainerStyle={[
           styles.gridContainer,
+          desktop && { width: available + GRID_PADDING * 2, alignSelf: 'center' },
           { paddingTop: headerHeight + Spacing.md },
         ]}
         columnWrapperStyle={styles.row}
         renderItem={({ item }) => (
+          <View style={{width:cardWidth}}>
           <GridRecipeCard
             recipe={item}
             onPress={() => {
               void handleRecipePress(item);
             }}
           />
+          </View>
         )}
         showsVerticalScrollIndicator={false}
       />
@@ -125,12 +141,12 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xl,
   },
   row: {
-    justifyContent: 'space-between',
+    gap: GRID_GAP,
     marginBottom: GRID_GAP,
   },
   card: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
+    width: '100%',
+    aspectRatio: 1 / 1.4,
     borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
     overflow: 'hidden',

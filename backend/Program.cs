@@ -107,6 +107,8 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Larder:Preview"))
+    await LocalPreview.ConfigureAsync(app);
 
 // Configure the HTTP request pipeline
 // Swagger 应该在 HTTPS 重定向之前注册，以便在开发环境中正常工作

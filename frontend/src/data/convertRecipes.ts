@@ -90,7 +90,7 @@ const uuid = (): string =>
         return v.toString(16);
       });
 
-export const convertRecipes = (): ConvertedData => {
+export const convertRecipes = (includedIds?: ReadonlySet<string>): ConvertedData => {
   const ingredientByKey = new Map<string, DbIngredient>();
   const recipeRows: DbRecipe[] = [];
   const recipeIngredientRows: DbRecipeIngredient[] = [];
@@ -99,6 +99,7 @@ export const convertRecipes = (): ConvertedData => {
   const now = Date.now();
 
   for (const recipe of sourceRecipes) {
+    if (includedIds && !includedIds.has(recipe.id)) continue;
     const legacyDescription = (recipe as any).description;
     const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
     const recipeId = recipe.id;

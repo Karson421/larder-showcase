@@ -1,3 +1,4 @@
+import {useDesktop} from '../components/KitchenDesktop';
 import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -88,10 +89,13 @@ function AuthLandingScreen() {
 }
 
 function MainTabs() {
+  const desktop = useDesktop();
   return (
     <Tab.Navigator
+
       tabBar={(props) => <BlurTabBar {...props} />}
       screenOptions={{
+        tabBarPosition: desktop ? 'top' : 'bottom',
         headerShown: false,
       }}
     >

@@ -1,3 +1,5 @@
+import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
+import { API_CONFIG } from '../config/api';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import {
   View,
@@ -53,6 +55,19 @@ const DECORATIVE_OPACITIES = [
 
 // Convert image URI to base64 using new expo-file-system API
 async function imageUriToBase64(uri: string): Promise<string> {
+  if (Platform.OS === 'web') {
+    const img = new window.Image();
+    img.src = uri;
+    await img.decode();
+    const scale = Math.min(1, 1440 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1,Math.round(img.width * scale));
+    canvas.height = Math.max(1,Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Image conversion failed');
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',0.82).split(',')[1];
+  }
   const file = new File(uri);
   const base64 = await file.base64();
   return base64;
@@ -67,10 +82,7 @@ type ClaudeTextContent = { type: 'text'; text: string };
 type ClaudeContent = ClaudeImageContent | ClaudeTextContent;
 type ClaudeMessage = { role: 'user' | 'assistant'; content: string | ClaudeContent[] };
 
-// Claude API Configuration
-const CLAUDE_API_KEY = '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';
-const CLAUDE_API_URL = 'https://api.anthropic.com/v1/messages';
-const CLAUDE_MODEL = 'claude-haiku-4-5-20251001';
+const CLAUDE_API_URL = API_CONFIG.BASE_URL + '/api/kitchen/chat';
 
 const SYSTEM_PROMPT = `You are a helpful cooking assistant in the Larder app. You help users with:
 - Recipe suggestions based on ingredients, cravings, or dietary preferences
@@ -129,6 +141,7 @@ const IMAGEN_MODEL = 'imagen-4.0-generate-preview-06-06'; // Higher quality
 const IMAGEN_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${IMAGEN_MODEL}:predict`;
 
 async function generateRecipeImage(recipeTitle: string): Promise<string | null> {
+  if (!IMAGEN_API_KEY) return null;
   const prompt = `${recipeTitle}, minimalist food photography, solid color background, no plate, no props, no shadow, clean and simple, centered, floating food, Apple style`;
 
   try {
@@ -169,18 +182,17 @@ function callClaudeAPI(
     xhr.open('POST', CLAUDE_API_URL);
 
     xhr.setRequestHeader('Content-Type', 'application/json');
-    xhr.setRequestHeader('x-api-key', CLAUDE_API_KEY);
-    xhr.setRequestHeader('anthropic-version', '2023-06-01');
-    xhr.setRequestHeader('anthropic-dangerous-direct-browser-access', 'true');
 
     let fullText = '';
     let lastProcessedIndex = 0;
 
     xhr.onprogress = () => {
       const newData = xhr.responseText.substring(lastProcessedIndex);
-      lastProcessedIndex = xhr.responseText.length;
+      const end = newData.lastIndexOf('\n');
+      if (end < 0) return;
+      lastProcessedIndex += end + 1;
 
-      const lines = newData.split('\n');
+      const lines = newData.slice(0,end).split('\n');
       for (const line of lines) {
         if (line.startsWith('data: ')) {
           const data = line.slice(6).trim();
@@ -211,7 +223,7 @@ function callClaudeAPI(
     };
 
     xhr.send(JSON.stringify({
-      model: CLAUDE_MODEL,
+
       max_tokens: 1024,
       system: SYSTEM_PROMPT,
       messages: messages,
@@ -374,7 +386,7 @@ function ThinkingDots() {
 
 // Recipe card dimensions - fit 2 cards per row with gap
 const RECIPE_CARD_GAP = 12;
-const RECIPE_CARD_WIDTH = (SCREEN_WIDTH - Spacing.md * 2 - RECIPE_CARD_GAP) / 2;
+const RECIPE_CARD_WIDTH = (Math.min(SCREEN_WIDTH,880) - Spacing.md * 2 - RECIPE_CARD_GAP) / 2;
 const RECIPE_CARD_HEIGHT = RECIPE_CARD_WIDTH * 1.4;
 
 function formatTime(minutes: number): string {
@@ -505,6 +517,13 @@ export function AIModalScreen() {
   const initialImages = route.params?.images;
   const autoSendPrompt = route.params?.autoSendPrompt;
 
+  const desktop = useDesktop();
+  const copy = useCopy();
+  const [ready,setReady] = useState<boolean|null>(null);
+  useEffect(()=>{
+    fetch(API_CONFIG.BASE_URL+'/api/preview/status').then(r=>r.ok?r.json():null)
+      .then(data=>setReady(data?.ai ?? null)).catch(()=>setReady(null));
+  },[]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [selectedImages, setSelectedImages] = useState<string[]>(initialImages || []);
@@ -563,6 +582,11 @@ export function AIModalScreen() {
   }, []);
 
   const handleCameraPress = useCallback(async () => {
+    if (Platform.OS === 'web') {
+      const result = await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.8});
+      if (!result.canceled) setSelectedImages(prev=>[...prev,result.assets[0].uri].slice(0,4));
+      return;
+    }
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') return;
 
@@ -646,7 +670,7 @@ IMPORTANT: Respond with a grocery JSON block containing ONLY the missing ingredi
             source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
           });
         } catch (e) {
-          console.error('[Vision] Failed to load image:', uri, e);
+          throw new Error('Could not read image');
         }
       }
       content.push({ type: 'text', text: aiPrompt });
@@ -825,27 +849,13 @@ ${userContent || 'Tell me more about this recipe.'}`;
               source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
             });
           } catch (e) {
-            console.error('[Vision] Failed to load image:', uri, e);
+            throw new Error('Could not read image');
           }
         }
         content.push({ type: 'text', text: contextText || 'What can I make with this?' });
         apiMessages.push({ role: 'user', content });
       } else {
         apiMessages.push({ role: 'user', content: contextText });
-      }
-
-      // Debug: Log what's being sent
-      console.log('[Vision] Sending', apiMessages.length, 'messages to Claude');
-      const lastMsg = apiMessages[apiMessages.length - 1];
-      if (Array.isArray(lastMsg.content)) {
-        console.log('[Vision] Last message has', lastMsg.content.length, 'content blocks');
-        lastMsg.content.forEach((block, i) => {
-          if (block.type === 'image') {
-            console.log(`[Vision] Block ${i}: image, data length: ${block.source.data.length}`);
-          } else {
-            console.log(`[Vision] Block ${i}: text = "${block.text.substring(0, 50)}..."`);
-          }
-        });
       }
 
       // Track recipe titles as they appear for early image generation
@@ -1204,12 +1214,22 @@ ${userContent || 'Tell me more about this recipe.'}`;
   const bottomPadding = bottomOverlayHeight + scrollExtraPadding + keyboardHeight;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container,desktop && {width:'100%',maxWidth:960,alignSelf:'center',backgroundColor:'#faf9f4'}]}>
       {/* Chat Area - full screen with padding for header and bottom */}
       <View style={styles.chatArea}>
         {isEmptyState ? (
           <View style={[styles.emptyContainer, { paddingTop: headerTotalHeight, paddingBottom: bottomPadding }]}>
-            {/* Empty state - just space for suggestions to sit at bottom */}
+            {desktop && <View style={{padding:36,gap:18}}>
+              <Text style={desk.title}>{copy('Cook with what you have','用手边的食材做饭')}</Text>
+              <Text style={desk.text}>{copy('Add up to four photos, or describe your ingredients and dietary needs.','最多添加四张照片，或描述你的食材和饮食偏好。')}</Text>
+              <View style={desk.row}>
+                <Action selected label={copy('Add fridge photo','添加冰箱照片')} onPress={handleCameraPress}/>
+                <Action label={copy('Dinner in 20 min','20 分钟晚餐')} onPress={()=>setInputText(copy('Suggest a dinner in 20 minutes using ', '请用以下食材推荐一道20分钟晚餐：'))}/>
+              </View>
+              {hasImages && <View style={desk.row}>{selectedImages.map((src,index)=>
+                <Image key={index} source={{uri:src}} style={{flex:1,height:Math.min(230,window.innerHeight*0.23),borderRadius:20}} resizeMode="contain"/>
+              )}</View>}
+            </View>}
           </View>
         ) : (
           <FlatList
@@ -1249,7 +1269,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
       >
           {/* Progressive blur background - extends upward */}
           <View style={styles.bottomBlurWrapper} pointerEvents="none">
-            <MaskedView
+             {Platform.OS === 'web' ? <View style={[StyleSheet.absoluteFill,{backgroundColor:'#faf9f4'}]} /> : <MaskedView
               maskElement={
                 <LinearGradient
                   locations={bottomMaskLocations}
@@ -1272,13 +1292,14 @@ ${userContent || 'Tell me more about this recipe.'}`;
                 tint={Platform.OS === 'ios' ? 'systemChromeMaterialLight' : 'light'}
                 style={StyleSheet.absoluteFill}
               />
-            </MaskedView>
+            </MaskedView>}
           </View>
 
           {/* Content */}
           <View style={styles.bottomContent} onLayout={handleBottomContentLayout}>
             {/* Input Box */}
             <View style={[styles.inputArea, { paddingBottom: inputAreaBottomPadding }]}>
+              {ready===false && <Text style={{color:'#81532a',padding:10}}>{copy('AI is offline. You can preview photos here. Generation needs a server key.', 'AI 尚未配置。可预览照片，生成食谱需要服务端密钥。')}</Text>}
               <View style={styles.inputContainer}>
                 {/* Attached media row - recipe card and photos side by side */}
                 {(hasRecipe || hasImages) && (
@@ -1306,10 +1327,14 @@ ${userContent || 'Tell me more about this recipe.'}`;
                       <TouchableOpacity
                         key={i}
                         style={styles.selectedImageBox}
+                        accessibilityLabel="Remove photo"
+                        accessibilityRole="button"
+                        onPress={Platform.OS==='web'?()=>handleRemoveImage(uri):undefined}
                         onLongPress={() => handleRemoveImage(uri)}
                         activeOpacity={0.9}
                       >
                         <Image source={{ uri }} style={styles.selectedImg} />
+                        {desktop && <Text style={{position:'absolute',top:2,right:2,color:'white',backgroundColor:'#183e30',paddingHorizontal:5,borderRadius:12}}>×</Text>}
                       </TouchableOpacity>
                     ))}
                   </ScrollView>
@@ -1319,7 +1344,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
                 <TextInput
                   ref={inputRef}
                   style={styles.input}
-                  placeholder={t('ai.placeholder')}
+                  placeholder={desktop ? copy('What would you like to cook?', '今天想吃什么？') : t('ai.placeholder')}
                   placeholderTextColor="#A0A0A5"
                   value={inputText}
                   onChangeText={setInputText}
@@ -1350,10 +1375,10 @@ ${userContent || 'Tell me more about this recipe.'}`;
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.sendBtn, !hasContent && styles.sendBtnDisabled]}
+                    style={[styles.sendBtn, (!hasContent || ready===false) && styles.sendBtnDisabled]}
                     onPress={handleSend}
                     activeOpacity={0.7}
-                    disabled={!hasContent}
+                    disabled={!hasContent || ready===false}
                   >
                     {Platform.OS === 'ios' ? (
                       <SymbolView name="arrow.up" size={16} tintColor={hasContent ? "#FFF" : "#B4B5B5"} weight="semibold" />
@@ -1370,7 +1395,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
       {/* Header overlay with progressive blur */}
       <View style={[styles.headerWrapper, { height: headerTotalHeight }]}>
         <View style={[styles.headerBlurWrapper, { height: headerBlurHeight }]}>
-          <MaskedView
+           {Platform.OS === 'web' ? <View style={[StyleSheet.absoluteFill,{backgroundColor:'#faf9f4'}]} /> : <MaskedView
             maskElement={
               <LinearGradient
                 locations={headerMaskLocations}
@@ -1389,7 +1414,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
               tint={Platform.OS === 'ios' ? 'systemChromeMaterialLight' : 'light'}
               style={StyleSheet.absoluteFill}
             />
-          </MaskedView>
+          </MaskedView>}
         </View>
         <View style={[styles.header, { marginTop: insets.top, height: HEADER_HEIGHT }]}>
           <TouchableOpacity

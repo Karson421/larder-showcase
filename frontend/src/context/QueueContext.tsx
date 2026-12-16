@@ -1,3 +1,10 @@
+import { DEV_MODE } from '../config/devMode';
+import { devModeSections, featuredRecipe } from '../data/homePageData';
+
+const previewPrefix = '00000000-0000-4000-8000-';
+function serverRecipeId(id:string) {
+  return DEV_MODE && /^\d{1,12}$/.test(id) ? previewPrefix + id.padStart(12,'0') : id;
+}
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Recipe } from '../types';
@@ -60,14 +67,19 @@ function buildQueueFromServer(
   queue: QueueItem[],
   serverItems: ScheduledRecipeResponse[]
 ): QueueItem[] {
-  if (serverItems.length === 0) return [];
+  const localOnly = queue.filter(item=>!item.scheduledId);
 
   const recipeById = new Map(queue.map((item) => [item.recipe.id, item.recipe]));
-  const next: QueueItem[] = [];
+  const next: QueueItem[] = [...localOnly];
 
   for (const item of serverItems) {
     if (!item.recipe) continue;
-    const recipe = buildRecipeFromSummary(item.recipe, recipeById.get(item.recipeId));
+    const localId = DEV_MODE && item.recipeId.startsWith(previewPrefix)
+      ? String(Number(item.recipeId.slice(previewPrefix.length))) : item.recipeId;
+    const local = localId !== item.recipeId
+      ? [featuredRecipe,...devModeSections.flatMap(section=>section.data)].find(r=>r.id===localId)
+      : undefined;
+    const recipe = local || buildRecipeFromSummary(item.recipe, recipeById.get(localId));
     const scheduledAt = parseServerTime(item.scheduledAt);
     if (scheduledAt === null) continue;
     const createdAt = parseServerTime(item.createdAt) ?? scheduledAt;
@@ -235,6 +247,8 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   const syncScheduledCreate = useCallback(async (item: QueueItem): Promise<boolean> => {
     if (!item.scheduledFor) return false;
+    // Drafts and AI recipes without a database UUID stay on this device.
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(serverRecipeId(item.recipe.id))) return false;
     if (item.scheduledId && item.syncStatus === 'synced') return false;
     const key = `${item.recipe.id}-${item.addedAt}`;
     if (createInFlightRef.current.has(key)) return false;
@@ -243,7 +257,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     try {
       const scheduledAt = new Date(item.scheduledFor).toISOString();
       const created = await createScheduledRecipe({
-        recipeId: item.recipe.id,
+        recipeId: serverRecipeId(item.recipe.id),
         scheduledAt,
         clientUpdatedAt: item.clientUpdatedAt
           ? new Date(item.clientUpdatedAt).toISOString()

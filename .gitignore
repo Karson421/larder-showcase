@@ -18,3 +18,4 @@
 **/coverage/
 **/.idea/
 .DS_Store
+/backend/.preview-recipes.json

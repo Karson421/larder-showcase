@@ -50,7 +50,7 @@
     "importRecipeHelper": "Import recipes via URL",
     "settings": "Settings",
     "settingsHelper": "Reminders for groceries and cooking",
-    "signOutAllDevices": "Sign out of all devices",
+    "signOutAllDevices": "Sign out",
     "signInWithGoogle": "Sign in with Google",
     "signInHelper": "Login to sync your data"
   },
@@ -59,7 +59,7 @@
     "favoritesSubtitle": "Total saved: {{count}}",
     "history": "History",
     "historySubtitle": "Viewed: {{count}}",
-    "statistic": "Statistic",
+    "statistic": "Monthly stats",
     "statisticSubtitle": "This month: {{count}}"
   },
   "sections": {

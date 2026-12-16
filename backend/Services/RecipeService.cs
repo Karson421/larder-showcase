@@ -46,6 +46,11 @@ public class RecipeService
             return null;
         }
 
+        return ToResponse(recipe);
+    }
+
+    private static RecipeResponseDto ToResponse(Recipe recipe)
+    {
         return new RecipeResponseDto
         {
             Id = recipe.Id.ToString(),
@@ -80,8 +85,12 @@ public class RecipeService
 
     public async Task<IEnumerable<RecipeResponseDto>> GetAllAsync()
     {
-        // TODO: 实现获取所有Recipe的业务逻辑
-        throw new NotImplementedException();
+        var recipes = await _dbContext.Recipes.AsNoTracking()
+            .Where(r => r.UserId == null)
+            .OrderBy(r => r.Title).ThenBy(r => r.Id)
+            .Include(r => r.RecipeIngredients).ThenInclude(i => i.Ingredient)
+            .Include(r => r.Steps).AsSplitQuery().ToListAsync();
+        return recipes.Select(ToResponse);
     }
 
     public async Task<RecipeResponseDto> CreateAsync(CreateRecipeRequest request, string userId)

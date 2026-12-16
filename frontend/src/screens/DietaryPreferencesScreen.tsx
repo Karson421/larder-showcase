@@ -10,7 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { SymbolView } from 'expo-symbols';
-import { Circle, RadioButton, CaretRight } from 'phosphor-react-native';
+import { RadioButton, CaretRight } from 'phosphor-react-native';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
 import { CaloriePickerBottomSheet } from '../components/CaloriePickerBottomSheet';
 import {
@@ -79,7 +79,7 @@ function SelectionRow({ label, isSelected, isLast, onPress }: SelectionRowProps)
           ) : isSelected ? (
             <RadioButton size={24} color={Colors.text} weight="fill" />
           ) : (
-            <Circle size={24} color={Colors.border} />
+            <View style={{width:24,height:24,borderRadius:12,borderWidth:1,borderColor:Colors.border}} />
           )}
         </View>
       </View>

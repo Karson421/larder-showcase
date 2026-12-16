@@ -1,3 +1,7 @@
+import {API_CONFIG} from '../config/api';
+import {useQueue} from '../context/QueueContext';
+import {useGrocery} from '../context/GroceryContext';
+import {desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
@@ -38,7 +42,7 @@ import { Colors, Spacing, Typography } from '../constants';
 import type { RootStackParamList } from '../types';
 import { fetchProfileFromBackend, type ProfileData } from '../services/profileService';
 
-const devModeAvatar = require('../../assets/avatar.jpeg');
+
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type PhosphorIcon = React.ComponentType<IconProps>;
@@ -139,8 +143,9 @@ function MenuItem({ icon: Icon, sfSymbol, title, subtitle, isLast, isDestructive
 
 // Section Component
 function Section({ title, children }: { title?: string; children: React.ReactNode }) {
+  const desktop = useDesktop();
   return (
-    <View style={styles.section}>
+    <View style={[styles.section,desktop && {marginTop:0,padding:16,borderRadius:18,backgroundColor:'white'}]}>
       {title && <Text style={styles.sectionTitle}>{title}</Text>}
       {children}
     </View>
@@ -149,7 +154,20 @@ function Section({ title, children }: { title?: string; children: React.ReactNod
 
 export function UserProfileScreen() {
   const { t } = useTranslation();
+  const desktop = useDesktop();
+  const copy = useCopy();
   const navigation = useNavigation<NavigationProp>();
+  const [catalogue,setCatalogue]=useState<number|null>(null);
+  useFocusEffect(React.useCallback(()=>{
+    if (!desktop) return;
+    const controller = new AbortController();
+    fetch(API_CONFIG.BASE_URL+'/api/recipes',{signal:controller.signal})
+      .then(r=>r.json()).then(data=>setCatalogue(Array.isArray(data.data)?data.data.length:null))
+      .catch(()=>{if(!controller.signal.aborted)setCatalogue(null)});
+    return ()=>controller.abort();
+  },[desktop]));
+  const {queue}=useQueue();
+  const {items}=useGrocery();
   const headerHeight = useBlurHeaderHeight();
   const tabBarHeight = useBlurTabBarHeight();
   const insets = useSafeAreaInsets();
@@ -183,7 +201,7 @@ export function UserProfileScreen() {
     if (!token) {
       if (DEV_MODE) {
         setProfile({
-          name: 'Marlin',
+          name: 'demo',
           email: 'demo@example.com',
           heightCm: 175,
           weightKg: 70,
@@ -191,7 +209,7 @@ export function UserProfileScreen() {
           isLoggedIn: true,
           isNewUser: false,
           isAdmin: false,
-          localAvatar: devModeAvatar,
+          localAvatar: undefined,
           preferences: [],
           stats: [],
         });
@@ -271,21 +289,29 @@ export function UserProfileScreen() {
 
   return (
     <>
-      <BlurScreenWrapper title={t('navigation.tabs.profile')}>
+      <BlurScreenWrapper hideHeader={desktop} title={t('navigation.tabs.profile')}>
         <ScrollView
+          style={desktop ? {backgroundColor:'#faf9f4'} : undefined}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingTop: headerHeight, paddingBottom: tabBarHeight + insets.bottom },
+            desktop && {maxWidth:1040,width:'100%',alignSelf:'center'},
+            { paddingTop: desktop ? 42 : headerHeight, paddingBottom: tabBarHeight + insets.bottom },
           ]}
         >
           {loading ? (
             <ProfileSkeleton />
           ) : (
             <>
+              <View style={desktop ? {flexDirection:'row',gap:44,alignItems:'flex-start',paddingHorizontal:28} : undefined}>
+              <View style={desktop ? {width:'35%',gap:12} : undefined}>
               {/* Profile Header */}
-              <View style={styles.profileHeader}>
+              <View style={[styles.profileHeader,desktop && {flexDirection:'column',alignItems:'flex-start',padding:28,backgroundColor:'#183e30',borderRadius:20,gap:18}]}>
                 <View style={styles.avatarContainer}>
-                  {profile.localAvatar ? (
+                   {DEV_MODE && profile.email==='demo@example.com' ? (
+                    <View style={{width:80,height:80,borderRadius:40,backgroundColor:'#ffcf78',alignItems:'center',justifyContent:'center'}}>
+                      <Text style={{fontSize:49,lineHeight:62,color:'#204938',fontFamily:'Pacifico_400Regular'}}>d</Text>
+                    </View>
+                  ) : profile.localAvatar ? (
                     <Image source={profile.localAvatar} style={styles.avatar} />
                   ) : profile.picture ? (
                     <Image source={{ uri: profile.picture }} style={styles.avatar} />
@@ -295,16 +321,28 @@ export function UserProfileScreen() {
                     <UserCircle size={64} color={profile.isLoggedIn ? "#3C3C43" : "#AEAEB2"} weight="fill" />
                   )}
                 </View>
-                <View style={styles.profileInfo}>
-                  <Text style={styles.profileName}>
+                <View style={desktop ? {gap:3} : styles.profileInfo}>
+                  <Text style={[styles.profileName,desktop && {color:'#fffaf0',fontFamily:'Georgia, serif',fontSize:36,lineHeight:43}]}>
                     {profile.isLoggedIn ? profile.name : t('profile.guest')}
                   </Text>
-                  <Text style={styles.profileEmail}>
+                  <Text style={[styles.profileEmail,desktop && {color:'#cee0cf'}]}>
                     {profile.isLoggedIn ? profile.email : t('profile.signInPrompt')}
                   </Text>
                 </View>
               </View>
 
+              {desktop && <>
+                <View style={{backgroundColor:'#edf0e6',borderRadius:18,paddingHorizontal:22}}>
+                  {[{label:copy('Planned meals','已计划餐食'),value:queue.length,screen:'Planner'},
+                    {label:copy('Grocery entries','采购条目'),value:items.length,screen:'Groceries'}].map(entry=>
+                    <TouchableOpacity accessibilityRole="button" key={entry.screen} style={[desk.row,{paddingVertical:18}]} onPress={()=>navigation.navigate('MainTabs',{screen:entry.screen} as never)}>
+                      <Text style={[desk.text,{flex:1}]}>{entry.label}</Text><Text style={desk.text}>{entry.value}   →</Text>
+                    </TouchableOpacity>)}
+                </View>
+                {catalogue!==null && <Text style={{color:'#566956',padding:6}}>{catalogue}{copy(' recipes in your library',' 道馆藏食谱')}</Text>}
+              </>}
+              </View>
+              <View style={desktop ? {flex:1,gap:22} : undefined}>
               {/* Activity Section - Only for logged in users */}
               {profile.isLoggedIn && (
                 <Section title={t('profile.sections.activity')}>
@@ -375,6 +413,7 @@ export function UserProfileScreen() {
                   />
                 </Section>
               )}
+              </View></View>
             </>
           )}
         </ScrollView>
@@ -441,7 +480,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...Typography.footnote,
-    color: '#8E8E93',
+    color: '#53705d',
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -450,7 +489,7 @@ const styles = StyleSheet.create({
   },
   // Menu Item
   menuItem: {
-    backgroundColor: Colors.background,
+    backgroundColor: 'transparent',
   },
   itemContent: {
     flexDirection: 'row',

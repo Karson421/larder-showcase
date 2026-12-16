@@ -50,7 +50,7 @@
     "importRecipeHelper": "使用URL导入食谱",
     "settings": "设置",
     "settingsHelper": "购物和烹饪提醒",
-    "signOutAllDevices": "退出所有设备",
+    "signOutAllDevices": "退出登录",
     "signInWithGoogle": "使用 Google 登录",
     "signInHelper": "登录以同步您的数据"
   },

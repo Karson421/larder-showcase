@@ -1,28 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, ActivityIndicator, StyleSheet, Text, Linking, ScrollView, FlatList, SectionList } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Text, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
-// 全局禁用滚动条
-const scrollViewDefaultProps = ScrollView.defaultProps || {};
-ScrollView.defaultProps = {
-  ...scrollViewDefaultProps,
-  showsVerticalScrollIndicator: false,
-  showsHorizontalScrollIndicator: false,
-};
-
-const flatListDefaultProps = FlatList.defaultProps || {};
-FlatList.defaultProps = {
-  ...flatListDefaultProps,
-  showsVerticalScrollIndicator: false,
-  showsHorizontalScrollIndicator: false,
-};
-
-const sectionListDefaultProps = SectionList.defaultProps || {};
-SectionList.defaultProps = {
-  ...sectionListDefaultProps,
-  showsVerticalScrollIndicator: false,
-  showsHorizontalScrollIndicator: false,
-};
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts, Pacifico_400Regular } from '@expo-google-fonts/pacifico';
@@ -87,17 +66,8 @@ export default function App() {
       console.log('[Linking] received URL event:', url);
     };
 
-    const sub = Linking.addEventListener('url', handler as any);
-    return () => {
-      try {
-        // @ts-ignore - remove listener for RN versions
-        sub.remove();
-      } catch {
-        try {
-          Linking.removeEventListener('url', handler as any);
-        } catch {}
-      }
-    };
+    const sub = Linking.addEventListener('url', handler);
+    return () => sub.remove();
   }, []);
 
   // 如果資料庫或字體還沒好，顯示載入畫面

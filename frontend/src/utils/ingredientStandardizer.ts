@@ -1,3 +1,4 @@
+import { DEV_MODE } from '../config/devMode';
 /**
  * 食材标准化工具
  * 用于在前端显示时将原始食材名称转换为标准名称
@@ -130,7 +131,16 @@ export async function clearIngredientCache(): Promise<void> {
 /**
  * 从后端加载标准食材表和映射表（一次性加载，本地缓存）
  */
+function loadBundledStandards() {
+  const { standards }: {standards: StandardIngredient[]} = require('../data/fallbackStandardIngredients.json');
+  standardIngredientsCache = standards;
+  mappingsCache = new Map();
+  normalizedKeyCache = new Map(standards.map(s => [s.normalizedKey, s.name]));
+}
+
 export async function loadStandardIngredients(): Promise<void> {
+  if (DEV_MODE) return loadBundledStandards();
+
   try {
     // 1. 先尝试从本地缓存加载（快速）
     // 在开发环境下，如果设置了环境变量，强制从数据库重新加载
@@ -221,23 +231,7 @@ export async function loadStandardIngredients(): Promise<void> {
     if (!loadedFromCache && !standardIngredientsCache) {
       console.warn('⚠️ 无法加载标准食材数据，尝试使用降级数据...');
       try {
-        // 尝试加载降级数据（包含最常见的食材）
-        const fallbackData = require('../data/fallbackStandardIngredients.json');
-        const fallbackStandards = fallbackData.standards || [];
-
-        standardIngredientsCache = fallbackStandards;
-        mappingsCache = new Map();
-        normalizedKeyCache = new Map();
-
-        // 构建 normalizedKey 索引
-        fallbackStandards.forEach((s: StandardIngredient) => {
-          normalizedKeyCache!.set(s.normalizedKey, s.name);
-        });
-
-        console.log(
-          `✅ 已加载降级数据: ${fallbackStandards.length} 条常见标准食材`
-        );
-        console.log('⚠️ 注意：降级数据只包含常见食材，部分食材可能无法标准化');
+        loadBundledStandards();
       } catch (fallbackError) {
         console.error('❌ 加载降级数据也失败:', fallbackError);
         console.warn('⚠️ 将显示原始名称（无标准化）');

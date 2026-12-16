@@ -1,5 +1,6 @@
+import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { Text, View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaskedView from '@react-native-masked-view/masked-view';
@@ -48,6 +49,8 @@ export function useBlurTabBarHeight() {
 export function BlurTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const copy = useCopy();
+  const desktop = useDesktop();
   const totalHeight = TAB_BAR_HEIGHT + insets.bottom;
   const blurHeight = totalHeight + GRADIENT_EXTRA;
 
@@ -60,11 +63,19 @@ export function BlurTabBar({ state, descriptors, navigation }: BottomTabBarProps
     },
   });
 
+  if (desktop) {
+    const labels = [copy('Discover','发现'),copy('Week plan','周计划'),copy('✦  AI kitchen','✦  AI 厨房'),copy('Groceries','购物清单'),copy('Account','账户')];
+    return <View style={[desk.row,{backgroundColor:'#faf9f4',paddingHorizontal:44,paddingVertical:14,borderBottomWidth:1,borderColor:'#e2e5dc'}]}>
+      <Text style={{flex:1,fontSize:29,fontFamily:'Pacifico_400Regular',color:'#204938'}}>Larder</Text>
+      {state.routes.map((route,index)=><Action key={route.key} label={labels[index]} selected={state.index===index}
+        onPress={()=>route.name==='AI'?rootNavigation.navigate('AIModal'):navigation.navigate(route.name)}/>)}
+    </View>
+  }
   return (
     <View style={[styles.container, { height: totalHeight }]}>
       {/* Progressive blur background */}
       <View style={[styles.blurWrapper, { height: blurHeight }]}>
-        <MaskedView
+         {Platform.OS === 'web' ? <View style={[StyleSheet.absoluteFill,{backgroundColor:'#faf9f4'}]} /> : <MaskedView
           maskElement={
             <LinearGradient
               locations={locations as [number, number, ...number[]]}
@@ -89,7 +100,7 @@ export function BlurTabBar({ state, descriptors, navigation }: BottomTabBarProps
             tint={Platform.OS === 'ios' ? 'systemChromeMaterialLight' : 'light'}
             style={StyleSheet.absoluteFill}
           />
-        </MaskedView>
+        </MaskedView>}
       </View>
 
       {/* Tab buttons */}
