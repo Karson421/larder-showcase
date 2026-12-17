@@ -46,6 +46,11 @@ export function GoogleLoginScreen() {
   const [loading, setLoading] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const copy = useCopy();
+  const googleEnabled = Platform.select({
+    ios: GOOGLE_IOS_CLIENT_ID,
+    android: GOOGLE_ANDROID_CLIENT_ID,
+    default: GOOGLE_WEB_CLIENT_ID,
+  });
   const isExpoGo = Constants.appOwnership === 'expo';
   const useProxy = __DEV__ && isExpoGo;
 
@@ -214,14 +219,15 @@ export function GoogleLoginScreen() {
         {/* Larder Logo */}
         <Text style={styles.logoText}>Larder</Text>
 
-        {/* Try sample recipes */}
-        <TouchableOpacity
+        {googleEnabled && (
+<TouchableOpacity
           onPress={handleEnterApp}
           activeOpacity={0.7}
           style={styles.skipButton}
         >
           <Text style={styles.skipButtonText}>{copy('Try sample recipes', '试用示例食谱')}</Text>
         </TouchableOpacity>
+        )}
       </View>
 
       {/* Content */}
@@ -254,6 +260,7 @@ export function GoogleLoginScreen() {
           </View>
         ) : (
           <>
+            {googleEnabled ? (
             <TouchableOpacity
               style={[styles.googleButton, (loading || !request) && styles.buttonDisabled]}
               onPress={handleLogin}
@@ -270,6 +277,11 @@ export function GoogleLoginScreen() {
               )}
               <Text style={styles.googleButtonLabel}>Continue with Google</Text>
             </TouchableOpacity>
+            ) : (
+              <TouchableOpacity accessibilityRole="button" style={styles.googleButton} onPress={handleEnterApp}>
+                <Text style={styles.googleButtonLabel}>{copy('Explore the demo →', '进入演示 →')}</Text>
+              </TouchableOpacity>
+            )}
             <Text style={styles.termsText}>
               {copy(
                 'Trying sample recipes? Favorites, plans, groceries and edits are saved only on this device.',

@@ -1,3 +1,5 @@
+import { devModeSections, featuredRecipe } from '../data/homePageData';
+import { DEV_MODE } from '../config/devMode';
 import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
 import { API_CONFIG } from '../config/api';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
@@ -522,7 +524,7 @@ export function AIModalScreen() {
   const [ready,setReady] = useState<boolean|null>(null);
   useEffect(()=>{
     fetch(API_CONFIG.BASE_URL+'/api/preview/status').then(r=>r.ok?r.json():null)
-      .then(data=>setReady(data?.ai ?? null)).catch(()=>setReady(null));
+      .then(data=>setReady(data?.ai ?? (DEV_MODE ? false : null))).catch(()=>setReady(DEV_MODE ? false : null));
   },[]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
@@ -546,6 +548,14 @@ export function AIModalScreen() {
   const hasRecipe = attachedRecipe !== null;
   const hasContent = hasText || hasImages || hasRecipe;
   const isEmptyState = messages.length === 0;
+  const [ingredient, setIngredient] = useState('chicken');
+  const sampleRecipes = useMemo(() => {
+    const catalogue = [featuredRecipe, ...devModeSections.flatMap(section => section.data)];
+    const unique = new Map(catalogue.map(recipe => [recipe.id, recipe]));
+    return [...unique.values()].filter(recipe =>
+      recipe.ingredients.some(item => item.name.toLowerCase().includes(ingredient))
+    ).slice(0, 3);
+  }, [ingredient]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -1219,6 +1229,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
       <View style={styles.chatArea}>
         {isEmptyState ? (
           <View style={[styles.emptyContainer, { paddingTop: headerTotalHeight, paddingBottom: bottomPadding }]}>
+            <ScrollView contentContainerStyle={{paddingBottom:30}}>
             {desktop && <View style={{padding:36,gap:18}}>
               <Text style={desk.title}>{copy('Cook with what you have','用手边的食材做饭')}</Text>
               <Text style={desk.text}>{copy('Add up to four photos, or describe your ingredients and dietary needs.','最多添加四张照片，或描述你的食材和饮食偏好。')}</Text>
@@ -1230,6 +1241,26 @@ ${userContent || 'Tell me more about this recipe.'}`;
                 <Image key={index} source={{uri:src}} style={{flex:1,height:Math.min(230,window.innerHeight*0.23),borderRadius:20}} resizeMode="contain"/>
               )}</View>}
             </View>}
+            {DEV_MODE && ready === false && (
+              <View style={{paddingHorizontal:desktop ? 36 : 18, gap:12}}>
+                <Text style={desk.text}>{copy('Match an ingredient to sample recipes', '从示例食谱中匹配食材')}</Text>
+                <View style={[desk.row,{flexWrap:'wrap'}]}>
+                  {['chicken','lemon','tomato'].map((name,index) =>
+                    <Action key={name} selected={ingredient === name}
+                      label={copy(['Chicken','Lemon','Tomato'][index],['鸡肉','柠檬','番茄'][index])}
+                      onPress={() => setIngredient(name)}/>
+                  )}
+                </View>
+                {sampleRecipes.map(recipe => (
+                  <TouchableOpacity accessibilityRole="button" key={recipe.id} style={desk.row}
+                    onPress={() => navigation.navigate('RecipeDetail',{recipe})}>
+                    <Image source={recipe.localImage} style={{width:64,height:50,borderRadius:10}}/>
+                    <Text style={[desk.text,{flex:1}]}>{recipe.title} →</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+            </ScrollView>
           </View>
         ) : (
           <FlatList
