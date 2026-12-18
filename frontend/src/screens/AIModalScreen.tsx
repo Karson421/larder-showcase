@@ -1,3 +1,4 @@
+import { generateCover } from '../services/recipeCovers';
 import { devModeSections, featuredRecipe } from '../data/homePageData';
 import { DEV_MODE } from '../config/devMode';
 import {Action, desk, useDesktop, useCopy} from '../components/KitchenDesktop';
@@ -86,94 +87,6 @@ type ClaudeMessage = { role: 'user' | 'assistant'; content: string | ClaudeConte
 
 const CLAUDE_API_URL = API_CONFIG.BASE_URL + '/api/kitchen/chat';
 
-const SYSTEM_PROMPT = `You are a helpful cooking assistant in the Larder app. You help users with:
-- Recipe suggestions based on ingredients, cravings, or dietary preferences
-- Cooking tips and techniques
-- Ingredient substitutions
-- Meal planning ideas
-- Food pairing recommendations
-- Adding ingredients to grocery/shopping list
-
-When suggesting recipes, respond ONLY with a JSON block, no text before or after:
-\`\`\`json
-{
-  "message": "",
-  "recipes": [
-    {
-      "title": "Recipe Name",
-      "difficulty": 2,
-      "prepTime": 15,
-      "cookTime": 30,
-      "calories": 450,
-      "ingredients": [
-        {"name": "ingredient1", "quantity": 2, "unit": "cups"},
-        {"name": "ingredient2", "quantity": 1, "unit": "tbsp"}
-      ],
-      "steps": [
-        "Step 1 instruction",
-        "Step 2 instruction"
-      ]
-    }
-  ]
-}
-\`\`\`
-
-When the user wants to add ingredients to their grocery/shopping list (e.g., "add ingredients to my list", "I need to buy these", "add to grocery"), respond with:
-\`\`\`json
-{
-  "message": "Here are the ingredients for [recipe name]. Review and tap Confirm to add them to your grocery list.",
-  "grocery": [
-    {"name": "ingredient name", "quantity": 2, "unit": "cups", "emoji": "🥕"}
-  ]
-}
-\`\`\`
-
-Rules:
-- difficulty is 1-5 (1=easy, 5=hard)
-- prepTime and cookTime are in minutes
-- Always include at least 3-5 ingredients and 3-6 steps
-- ALWAYS generate exactly 2 recipes when suggesting recipes
-- For non-recipe questions, respond normally without JSON
-- IMPORTANT: When generating recipes, output ONLY the JSON block with no introductory text. Keep "message" empty.
-- For grocery suggestions, include appropriate food emojis for each ingredient`;
-
-// Google Imagen API for recipe images
-const IMAGEN_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '';
-const IMAGEN_MODEL = 'imagen-4.0-generate-preview-06-06'; // Higher quality
-const IMAGEN_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${IMAGEN_MODEL}:predict`;
-
-async function generateRecipeImage(recipeTitle: string): Promise<string | null> {
-  if (!IMAGEN_API_KEY) return null;
-  const prompt = `${recipeTitle}, minimalist food photography, solid color background, no plate, no props, no shadow, clean and simple, centered, floating food, Apple style`;
-
-  try {
-    const response = await fetch(IMAGEN_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': IMAGEN_API_KEY,
-      },
-      body: JSON.stringify({
-        instances: [{ prompt }],
-        parameters: { sampleCount: 1 },
-      }),
-    });
-
-    if (response.ok) {
-      const result = await response.json();
-      if (result.predictions?.[0]?.bytesBase64Encoded) {
-        return `data:image/png;base64,${result.predictions[0].bytesBase64Encoded}`;
-      }
-    } else {
-      const errorText = await response.text();
-      console.error('Imagen API error:', response.status, errorText);
-    }
-  } catch (error) {
-    console.error('Image generation error:', error);
-  }
-  return null;
-}
-
 // Function to call Claude API with streaming support (supports vision)
 function callClaudeAPI(
   messages: ClaudeMessage[],
@@ -201,8 +114,9 @@ function callClaudeAPI(
           if (!data || data === '[DONE]') continue;
           try {
             const parsed = JSON.parse(data);
-            if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
-              fullText += parsed.delta.text;
+            const text = parsed.choices?.[0]?.delta?.content ?? parsed.delta?.text;
+            if (text) {
+              fullText += text;
               onChunk(fullText);
             }
           } catch {
@@ -216,6 +130,11 @@ function callClaudeAPI(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(fullText);
       } else {
+        if (xhr.status === 429) {
+          let tier = 'site';
+          try { tier = JSON.parse(xhr.responseText).tier || tier; } catch {}
+          return reject(new Error('daily_limit:' + tier));
+        }
         reject(new Error(`API error ${xhr.status}: ${xhr.responseText}`));
       }
     };
@@ -227,8 +146,8 @@ function callClaudeAPI(
     xhr.send(JSON.stringify({
 
       max_tokens: 1024,
-      system: SYSTEM_PROMPT,
-      messages: messages,
+
+      messages: messages.slice(-10),
       stream: true,
     }));
   });
@@ -270,6 +189,7 @@ const bottomMaskLocations = (
 ) as unknown as readonly [number, number, ...number[]];
 
 interface AIRecipe {
+  generating?: boolean;
   id: string;
   title: string;
   image: string;
@@ -389,7 +309,7 @@ function ThinkingDots() {
 // Recipe card dimensions - fit 2 cards per row with gap
 const RECIPE_CARD_GAP = 12;
 const RECIPE_CARD_WIDTH = (Math.min(SCREEN_WIDTH,880) - Spacing.md * 2 - RECIPE_CARD_GAP) / 2;
-const RECIPE_CARD_HEIGHT = RECIPE_CARD_WIDTH * 1.4;
+const RECIPE_CARD_HEIGHT = RECIPE_CARD_WIDTH * (SCREEN_WIDTH >= 800 ? 0.93 : 1.28);
 
 function formatTime(minutes: number): string {
   if (minutes >= 60) {
@@ -414,11 +334,11 @@ function AIRecipeCard({ recipe, onPress }: AIRecipeCardProps) {
         <Image source={{ uri: recipe.image }} style={styles.recipeCardImage} />
       ) : (
         <View style={styles.recipeCardPlaceholder}>
-          <Text style={styles.recipeCardPlaceholderText}>🍳</Text>
+          <Text style={styles.recipeCardPlaceholderText}>{recipe.generating ? 'Preparing cover…' : 'LARDER  /  RECIPE'}</Text>
         </View>
       )}
       <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.45)']}
+        colors={['transparent', 'rgba(16,12,7,0.78)']}
         style={styles.recipeCardGradient}
       />
       <View style={styles.recipeCardContent}>
@@ -521,6 +441,8 @@ export function AIModalScreen() {
 
   const desktop = useDesktop();
   const copy = useCopy();
+  const [limited,setLimited] = useState('');
+  const contact = process.env.EXPO_PUBLIC_DEMO_EMAIL?.trim() || 'sunkarson@muse.ai';
   const [ready,setReady] = useState<boolean|null>(null);
   useEffect(()=>{
     fetch(API_CONFIG.BASE_URL+'/api/preview/status').then(r=>r.ok?r.json():null)
@@ -547,7 +469,7 @@ export function AIModalScreen() {
   const hasImages = selectedImages.length > 0;
   const hasRecipe = attachedRecipe !== null;
   const hasContent = hasText || hasImages || hasRecipe;
-  const isEmptyState = messages.length === 0;
+  const isEmptyState = messages.length === 0 || (ready === false && DEV_MODE);
   const [ingredient, setIngredient] = useState('chicken');
   const sampleRecipes = useMemo(() => {
     const catalogue = [featuredRecipe, ...devModeSections.flatMap(section => section.data)];
@@ -745,7 +667,19 @@ IMPORTANT: Respond with a grocery JSON block containing ONLY the missing ingredi
         });
       }
     } catch (error) {
-      console.error('Claude API error:', error);
+      if (error instanceof Error && error.message.startsWith('daily_limit:')) {
+        const tier = error.message.split(':')[1];
+        setLimited(tier);
+        if (tier === 'site') setReady(false);
+        setMessages(previous => previous.filter(m => m.id !== assistantId));
+        return;
+      }
+      if (DEV_MODE && error instanceof Error && /Network error|API error 5/.test(error.message)) {
+        setReady(false);
+        setMessages(previous => previous.filter(m => m.id !== assistantId));
+        return;
+      }
+      console.error('Kitchen API error:', error);
       setMessages((prev) => {
         const updated = [...prev];
         const idx = updated.findIndex((m) => m.id === assistantId);
@@ -806,32 +740,10 @@ IMPORTANT: Respond with a grocery JSON block containing ONLY the missing ingredi
       // Build message history for API (with vision support)
       const apiMessages: ClaudeMessage[] = [];
 
-      // Add previous messages (excluding the current thinking message)
-      for (const msg of messages) {
-        if (!msg.isThinking) {
-          if (msg.images && msg.images.length > 0 && msg.role === 'user') {
-            // User message with images
-            const content: ClaudeContent[] = [];
-            for (const uri of msg.images) {
-              try {
-                const base64 = await imageUriToBase64(uri);
-                content.push({
-                  type: 'image',
-                  source: { type: 'base64', media_type: 'image/jpeg', data: base64 },
-                });
-              } catch (e) {
-                console.warn('Failed to load image:', uri);
-              }
-            }
-            if (msg.content) {
-              content.push({ type: 'text', text: msg.content });
-            }
-            if (content.length > 0) {
-              apiMessages.push({ role: 'user', content });
-            }
-          } else {
-            apiMessages.push({ role: msg.role, content: msg.content });
-          }
+      // Carry recent text forward without re-uploading old photos on every turn.
+      for (const msg of messages.slice(-6)) {
+        if (!msg.isThinking && msg.content?.trim()) {
+          apiMessages.push({role: msg.role, content: msg.content.slice(0, 450)});
         }
       }
 
@@ -868,34 +780,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
         apiMessages.push({ role: 'user', content: contextText });
       }
 
-      // Track recipe titles as they appear for early image generation
-      let detectedRecipes: string[] = [];
-      let imageGenerationStarted = false;
-      let imagePromises: Promise<{ title: string; image: string }>[] = [];
-
-      // Call Claude API with streaming
       const fullResponse = await callClaudeAPI(apiMessages, (streamedText) => {
-        // Try to detect recipe titles early for parallel image generation
-        if (!imageGenerationStarted) {
-          const titleMatches = streamedText.match(/"title":\s*"([^"]+)"/g);
-          if (titleMatches && titleMatches.length > 0) {
-            const newTitles = titleMatches
-              .map(m => m.match(/"title":\s*"([^"]+)"/)?.[1])
-              .filter((t): t is string => !!t && !detectedRecipes.includes(t));
-
-            if (newTitles.length > 0) {
-              detectedRecipes.push(...newTitles);
-              // Start generating images immediately for detected titles
-              newTitles.forEach(title => {
-                imagePromises.push(
-                  generateRecipeImage(title).then(image => ({ title, image: image || '' }))
-                );
-              });
-              imageGenerationStarted = true;
-            }
-          }
-        }
-
         // Check if this is a non-recipe response (no JSON block detected)
         const hasJson = streamedText.includes('```json');
         if (!hasJson && streamedText.length > 0) {
@@ -920,37 +805,17 @@ ${userContent || 'Tell me more about this recipe.'}`;
       const parsed = parseAIResponse(fullResponse);
 
       if (parsed && parsed.recipes && parsed.recipes.length > 0) {
-        // Wait for all image generations to complete
-        const imageResults = await Promise.all(imagePromises);
-        const imageMap = new Map(imageResults.map(r => [r.title, r.image]));
-
-        // Map images to recipes (some might have been generated, some might not)
-        const recipesWithImages = await Promise.all(
-          parsed.recipes.map(async (recipe) => {
-            // Check if we already have the image from early generation
-            let image = imageMap.get(recipe.title);
-            if (!image) {
-              // Generate image if not already done
-              image = await generateRecipeImage(recipe.title) || '';
-            }
-            return { ...recipe, image };
-          })
-        );
-
-        // Show cards with images - directly from thinking to final result
-        setMessages((prev) => {
-          const updated = [...prev];
-          const idx = updated.findIndex((m) => m.id === assistantId);
-          if (idx !== -1) {
-            updated[idx] = {
-              ...updated[idx],
-              content: parsed.message,
-              recipes: recipesWithImages,
-              isThinking: false,
-            };
-          }
-          return updated;
-        });
+        const recipes = parsed.recipes.map((r,index) => ({...r, generating: index < 2}));
+        setMessages(prev => prev.map(m => m.id === assistantId
+          ? {...m, content: parsed.message, recipes, isThinking: false} : m));
+        for (const recipe of recipes.slice(0,2)) {
+          void generateCover(recipe).then(image => {
+            setMessages(prev => prev.map(m => m.id !== assistantId ? m : {
+              ...m, recipes: m.recipes?.map(r => r.id === recipe.id
+                ? {...r, image, generating:false} : r),
+            }));
+          });
+        }
       } else if (parsed && parsed.grocery && parsed.grocery.length > 0) {
         // Show grocery suggestion card
         setMessages((prev) => {
@@ -988,7 +853,19 @@ ${userContent || 'Tell me more about this recipe.'}`;
         });
       }
     } catch (error) {
-      console.error('Claude API error:', error);
+      if (error instanceof Error && error.message.startsWith('daily_limit:')) {
+        const tier = error.message.split(':')[1];
+        setLimited(tier);
+        if (tier === 'site') setReady(false);
+        setMessages(previous => previous.filter(m => m.id !== assistantId));
+        return;
+      }
+      if (DEV_MODE && error instanceof Error && /Network error|API error 5/.test(error.message)) {
+        setReady(false);
+        setMessages(previous => previous.filter(m => m.id !== assistantId));
+        return;
+      }
+      console.error('Kitchen API error:', error);
       // Update with error message
       setMessages((prev) => {
         const updated = [...prev];
@@ -1330,7 +1207,13 @@ ${userContent || 'Tell me more about this recipe.'}`;
           <View style={styles.bottomContent} onLayout={handleBottomContentLayout}>
             {/* Input Box */}
             <View style={[styles.inputArea, { paddingBottom: inputAreaBottomPadding }]}>
-              {ready===false && <Text style={{color:'#81532a',padding:10}}>{copy('AI is offline. You can preview photos here. Generation needs a server key.', 'AI 尚未配置。可预览照片，生成食谱需要服务端密钥。')}</Text>}
+              {!!limited && <View style={{padding:12,gap:6}}>
+                <Text accessibilityLiveRegion="polite">{limited === 'site' ? copy("Today's site-wide AI allowance is used up.", "今天全站的 AI 额度已用完。") : limited === 'recipe' ? copy("You've reached the recipe and photo limit. Try a short cooking question.", "食谱和照片额度已用完，仍可尝试简短提问。") : copy("You've reached the quick question limit. Recipe requests have a separate allowance.", "简短提问额度已用完，生成食谱有单独额度。")}{copy(" Resets at 00:00 UTC.", " UTC 零点重置。")}</Text>
+                {contact ? <TouchableOpacity accessibilityRole="link" onPress={()=>Linking.openURL('mailto:'+contact+'?subject='+encodeURIComponent('Larder demo — extra AI requests')+'&body='+encodeURIComponent('Hi Karson, could you increase the AI demo allowance for Larder? Thank you!'))}>
+                  <Text style={{color:'#135944',fontWeight:'600'}}>{copy('Email Karson for more requests','发邮件给 Karson 申请更多额度')} · {contact}</Text>
+                </TouchableOpacity> : <Text>{copy('Email Karson via his portfolio to request more usage.','请通过作品集里的邮箱联系 Karson 增加额度。')}</Text>}
+              </View>}
+              {!limited && ready===false && <Text style={{color:'#81532a',padding:10}}>{copy('Live AI is unavailable. Explore sample recipes or preview a photo.', 'AI 暂不可用，可体验示例食谱或预览照片。')}</Text>}
               <View style={styles.inputContainer}>
                 {/* Attached media row - recipe card and photos side by side */}
                 {(hasRecipe || hasImages) && (
@@ -1772,12 +1655,12 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     position: 'absolute',
-    backgroundColor: Colors.surface,
+    backgroundColor: '#38483d',
     alignItems: 'center',
     justifyContent: 'center',
   },
   recipeCardPlaceholderText: {
-    fontSize: 48,
+    fontSize: 12, color: '#fff4dc', letterSpacing: 1,
   },
   recipeCardGradient: {
     position: 'absolute',

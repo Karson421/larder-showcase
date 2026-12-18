@@ -74,7 +74,7 @@ const getDevBaseUrl = () => {
 };
 
 // 生产环境 API URL（可通过环境变量覆盖）
-const PROD_API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:5050';
+const PROD_API_URL = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'web' && !__DEV__ ? '' : 'http://127.0.0.1:5050');
 
 // 是否使用开发模式（硬编码数据）
 const isDevMode = process.env.EXPO_PUBLIC_DEV_MODE === 'true';

@@ -48,28 +48,6 @@ internal static class LocalPreview
             db.Recipes.Add(recipe);
         }
         await db.SaveChangesAsync();
-        app.MapGet("/api/preview/status", async (ApplicationDbContext context, IConfiguration config) =>
-            Results.Ok(new { recipes = await context.Recipes.CountAsync(), ai = !string.IsNullOrWhiteSpace(config["Anthropic:ApiKey"]) }));
-        app.MapPost("/api/kitchen/chat", async (HttpContext ctx, IHttpClientFactory clients, IConfiguration config, CancellationToken token) =>
-        {
-            if (ctx.Request.Headers.Origin.Count > 0 &&
-                (!Uri.TryCreate(ctx.Request.Headers.Origin.ToString(), UriKind.Absolute, out var origin) || !origin.IsLoopback))
-                return Results.StatusCode(403);
-            var key = config["Anthropic:ApiKey"];
-            if (string.IsNullOrWhiteSpace(key)) return Results.StatusCode(503);
-            if (!ctx.Request.HasJsonContentType() || ctx.Request.ContentLength is null or > 12000000) return Results.BadRequest();
-            var input = await ctx.Request.ReadFromJsonAsync<JsonElement>(token);
-            if (!input.TryGetProperty("messages", out var messages) || messages.ValueKind != JsonValueKind.Array ||
-                !input.TryGetProperty("system", out var system)) return Results.BadRequest();
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
-            request.Headers.Add("x-api-key", key);
-            request.Headers.Add("anthropic-version", "2023-06-01");
-            request.Content = JsonContent.Create(new { model = config["Anthropic:Model"] ?? "claude-haiku-4-5-20251001", max_tokens = 4096, system, messages, stream = true });
-            using var response = await clients.CreateClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-            if (!response.IsSuccessStatusCode) return Results.StatusCode(502);
-            ctx.Response.ContentType = "text/event-stream";
-            await response.Content.CopyToAsync(ctx.Response.Body, token);
-            return Results.Empty;
-        });
+        KitchenDemo.Map(app, preview: true);
     }
 }

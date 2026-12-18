@@ -35,4 +35,16 @@ Run Docker Desktop, then run `sh backend/local-demo.sh` from the repository root
 
 Use the Expo web instructions above in another terminal. At 900px and wider the browser switches to desktop navigation. Use Discover to open a recipe, choose a future time, select Schedule and check Week plan. Guest plans are stored locally and scheduled catalogue meals sync with the preview database. Shopping entries can be used locally. The account view checks the API catalogue independently of the bundled sample collection. The endpoint `/api/preview/status` reports database recipe count and whether a model key is configured.
 
-For optional text and photo chat, set `Anthropic__ApiKey` in the backend process environment before starting the script. Use only a new credential you control. The server forwards chat content and submitted photos to Anthropic. Selecting an image on Discover only previews it. Keep client-side Gemini configuration empty for this preview. Never put service secrets in Expo public variables. The development relay is not a production authentication or billing boundary. Real-device access requires a reachable API address and appropriate access controls.
+
+
+The cooking endpoint reserves attempts before contacting the provider. Per UTC day, `Demo__Quick=25` short questions and `Demo__Recipe=5` recipe, long or photo requests per IP share a `Demo__Total=200` site ceiling. Classification uses request text and image presence. Output caps are 400 and 2600 tokens. Failures after reservation count. Configure `EXPO_PUBLIC_DEMO_EMAIL` to change the contact link. Resetting local data does not restore server usage.
+
+Before hosting, configure a private persistent `Demo__Storage` directory, trusted proxy handling and provider billing controls. Use one process with this file counter. Multiple replicas require shared atomic storage. This limit covers kitchen chat only. It does not secure anonymous database endpoints.
+
+## OpenCode inference
+
+Set the server environment variable `OPENCODE_API_KEY` and restart the API. In Development the backend also accepts a private, single-line file at `~/.config/portfolio/larder.key`. Never put this key in source control or a browser bundle. The server sends requests to `https://opencode.ai/inference/openai/v1/chat/completions` with `model=deepseek-v4.1-flash`. Override the model ID with `OPENCODE_MODEL`. A configured OpenCode key takes priority over existing provider settings. Requests are not retried on a different provider. Only submit content you are comfortable sending to the service.
+
+### Recipe photography
+
+DeepSeek handles recipe text. The first two recipes in a response automatically request an illustrative AI cover through OpenCode Muse Image 2.0. Only dish names and ingredient names are submitted to that model. Set Covers__Daily (default 20) and Covers__PerIp (default 6) to limit new attempts per UTC day. Set either to zero to serve cached images only. Use persistent private storage for Covers__Storage. Local cache and quotas assume a single process. Before public release, require authenticated access to cover generation.

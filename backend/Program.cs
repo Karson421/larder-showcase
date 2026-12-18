@@ -13,6 +13,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Local development only. Never include provider credentials in client builds.
+if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["OPENCODE_API_KEY"]))
+{
+    var keyFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        ".config", "portfolio", "larder.key");
+    if (File.Exists(keyFile)) builder.Configuration["OPENCODE_API_KEY"] = File.ReadAllText(keyFile).Trim();
+}
+
+
 // Add services to the container
 builder.Services.AddControllers(options =>
 {
@@ -109,6 +118,8 @@ builder.Services.AddCors(options =>
 var app = builder.Build();
 if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Larder:Preview"))
     await LocalPreview.ConfigureAsync(app);
+else
+    KitchenDemo.Map(app);
 
 // Configure the HTTP request pipeline
 // Swagger 应该在 HTTPS 重定向之前注册，以便在开发环境中正常工作

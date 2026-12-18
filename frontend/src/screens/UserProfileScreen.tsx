@@ -400,6 +400,18 @@ export function UserProfileScreen() {
                 </Section>
               )}
 
+              {DEV_MODE && Platform.OS === 'web' && profile.email === 'demo@example.com' && (
+                <Section title="Demo">
+                  <MenuItem icon={SignOut} sfSymbol="arrow.counterclockwise" title="Reset demo"
+                    onPress={async () => {
+                      if (!window.confirm('Clear your demo favorites, history, grocery list and meal plan? AI limits stay the same.')) return;
+                      const keys = await AsyncStorage.getAllKeys();
+                      await AsyncStorage.multiRemove(keys.filter(key => /^(grocery[.]|mealPlan[.]|localFavorites$|localAIRecipes$|recently(Viewed|Cooked)RecipesLocal$|dietary_preferences$|cookingProgress)/.test(key)));
+                      clearSession();
+                      window.location.reload();
+                    }} isLast />
+                </Section>
+              )}
               {/* Account Section - Sign Out */}
               {profile.isLoggedIn && (
                 <Section title={t('profile.sections.account')}>

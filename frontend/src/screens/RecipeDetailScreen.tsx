@@ -1,3 +1,4 @@
+import { pendingCover } from '../services/recipeCovers';
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
@@ -135,6 +136,14 @@ export function RecipeDetailScreen() {
   const [recipe, setRecipe] = useState(initialRecipe);
   const recipeId = initialRecipe.id;
   const isAIRecipe = isAIRecipeId(recipeId);
+  useEffect(() => {
+    if (!isAIRecipe || initialRecipe.image) return;
+    let active = true;
+    pendingCover(recipeId)?.then(image => {
+      if (active && image) setRecipe(prev => ({...prev, image}));
+    });
+    return () => {active = false;};
+  }, [recipeId, isAIRecipe, initialRecipe.image]);
   const { addToQueue } = useQueue();
   const { showToast } = useToast();
   const { addToGrocery, addMultipleToGrocery } = useGrocery();
