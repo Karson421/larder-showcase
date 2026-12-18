@@ -57,6 +57,19 @@ Rules:
 - For grocery suggestions, include appropriate food emojis for each ingredient
 """;
     static readonly object Gate = new();
+    internal static bool LocalDevelopment(WebApplication app, HttpContext context)
+    {
+        var request = context.Request;
+        return app.Environment.IsDevelopment()
+            && app.Configuration.GetValue<bool>("Larder:LocalUnlimited")
+            && context.Connection.RemoteIpAddress is { } ip && System.Net.IPAddress.IsLoopback(ip)
+            && Uri.TryCreate($"http://{request.Host}/", UriKind.Absolute, out var host) && host.IsLoopback
+            && !request.Headers.Keys.Any(k => k.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
+                || k.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))
+            && (!request.Headers.ContainsKey("Origin") ||
+                (Uri.TryCreate(request.Headers.Origin.ToString(), UriKind.Absolute, out var origin) && origin.IsLoopback));
+    }
+
     static string? Reserve(IConfiguration cfg, string ip, bool large)
     {
         lock (Gate)
@@ -132,7 +145,7 @@ Rules:
             bool large = images > 0 || question.Length > 1200 || System.Text.RegularExpressions.Regex.IsMatch(question,
                 @"(?:generate|create|give|suggest|write|make|new|find|want|need).*recipes?\b|^recipes?\b|meal plan|grocery list|what can I (make|cook)|dinner|breakfast|lunch|suggest .*meal|食谱|菜谱|做法|做什么|晚餐|早餐|午餐|购物清单|生成|推荐|怎么做|怎么煮|how to (make|cook)|what should I cook",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var limit = Reserve(config, ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", large);
+            var limit = LocalDevelopment(app, ctx) ? null : Reserve(config, ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown", large);
             if (limit != null)
             {
                 ctx.Response.Headers.RetryAfter = Math.Max(1, Math.Ceiling((DateTime.UtcNow.Date.AddDays(1)-DateTime.UtcNow).TotalSeconds)).ToString();

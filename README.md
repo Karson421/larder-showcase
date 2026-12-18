@@ -48,3 +48,7 @@ Set the server environment variable `OPENCODE_API_KEY` and restart the API. In D
 ### Recipe photography
 
 DeepSeek handles recipe text. The first two recipes in a response automatically request an illustrative AI cover through OpenCode Muse Image 2.0. Only dish names and ingredient names are submitted to that model. Set Covers__Daily (default 20) and Covers__PerIp (default 6) to limit new attempts per UTC day. Set either to zero to serve cached images only. Use persistent private storage for Covers__Storage. Local cache and quotas assume a single process. Before public release, require authenticated access to cover generation.
+
+### Local AI testing
+
+The loopback-only local-demo.sh launcher enables unlimited local development requests for chat, recipes and covers. Provider billing and provider rate limits still apply. Set `Larder__LocalUnlimited=false` to test visitor quotas. Keep this flag off for shared servers, proxies and tunnels. Production always enforces the application quotas.

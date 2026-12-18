@@ -81,7 +81,7 @@ internal static class RecipeCovers
                 var key=cfg["OPENCODE_API_KEY"];
                 if (string.IsNullOrWhiteSpace(key)) return Results.StatusCode(503);
                 Directory.CreateDirectory(dir);
-                if (!Reserve(dir,ctx.Connection.RemoteIpAddress?.ToString()??"unknown",cfg))
+                if (!KitchenDemo.LocalDevelopment(app,ctx) && !Reserve(dir,ctx.Connection.RemoteIpAddress?.ToString()??"unknown",cfg))
                     return Results.StatusCode(429);
                 var prompt = CoverPrompt(dish.Title, ingredients);
                 using var req=new HttpRequestMessage(HttpMethod.Post,"https://opencode.ai/inference/openai/v1/images/generations");

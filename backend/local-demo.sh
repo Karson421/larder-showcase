@@ -13,4 +13,5 @@ fi
 for n in $(seq 1 30); do docker exec larder-preview-db pg_isready -U postgres && break; sleep 1; done
 export ConnectionStrings__DefaultConnection="Host=127.0.0.1;Port=55432;Database=larder_preview;Username=postgres;Password=$POSTGRES_PASSWORD"
 export ASPNETCORE_ENVIRONMENT=Development Larder__Preview=true
+export Larder__LocalUnlimited="${Larder__LocalUnlimited:-true}"
 exec dotnet run --no-launch-profile --urls http://127.0.0.1:5050
