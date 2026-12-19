@@ -325,7 +325,7 @@ export function UrlImportScreen() {
                     <LinearGradient colors={['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.55)']} style={styles.heroGradient} />
                     <View style={styles.heroContent}>
                         <Text style={[styles.heroLabel, { color: accentColor }]}>Discover sync</Text>
-                        <Text style={styles.heroTitle}>Bring web recipes into Larder</Text>
+                        <Text style={styles.heroTitle}>Bring web recipes into Tavöla</Text>
                         <Text style={styles.heroSubtitle}>
                             Paste a public recipe link. We capture the cover image, ingredients, steps, and timings in one pass.
                         </Text>

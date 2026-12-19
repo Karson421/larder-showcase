@@ -414,10 +414,11 @@ export function StepPlaybackScreen() {
 
         // 初始化服务（不再需要 cameraRef，WebView 内部处理相机）
         const success = await service.initialize();
+        if (gestureServiceRef.current !== service) return;
         if (success) {
           setIsGestureInitialized(true);
           console.log('[StepPlayback] 手势识别已启动（WebView + MediaPipe）');
-          service.resume();
+
         } else {
           Alert.alert(
             'Gesture Control Unavailable',
@@ -682,7 +683,7 @@ export function StepPlaybackScreen() {
                 <Text style={styles.guideItem}>Open palm: Reset timer</Text>
               </View>
               <Text style={styles.guideNote}>
-                Cooldown: same gesture 1.5s, different gesture 2s.
+                Hold your hand steady. Lower it before repeating the same gesture.
               </Text>
               <Text style={styles.guideNote}>
                 Tap the info icon next to the hand toggle to open this guide anytime.

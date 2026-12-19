@@ -175,6 +175,7 @@ public abstract class BaseController : ControllerBase
         // 2. 开发阶段：如果没有认证，使用默认用户ID
         // 这是初始化脚本创建的默认用户
         // 注意：在生产环境中，应该返回错误而不是默认用户ID
+        if (HttpContext?.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment() != true) throw new UnauthorizedAccessException();
         var defaultUserId = "11111111-1111-1111-1111-111111111111";
         
         // 记录警告：使用默认用户ID（仅在开发环境）

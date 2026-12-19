@@ -37,7 +37,8 @@ public class SyncController : BaseController
             return BadRequest400("起始时间不能晚于当前时间");
         }
 
-        var recipes = await _db.Recipes
+        var owner = Guid.Parse(GetCurrentUserId());
+        var recipes = await _db.Recipes.Where(r => r.UserId == null || r.UserId == owner)
             .Where(r => r.UpdatedAt > since)
             .ToListAsync();
 
@@ -45,11 +46,12 @@ public class SyncController : BaseController
             .Where(i => i.UpdatedAt > since)
             .ToListAsync();
 
-        var scheduledRecipes = await _db.ScheduledRecipes
+
+        var scheduledRecipes = await _db.ScheduledRecipes.Where(item => item.UserId == owner)
             .Where(s => s.UpdatedAt > since)
             .ToListAsync();
 
-        var shoppingItems = await _db.ShoppingItems
+        var shoppingItems = await _db.ShoppingItems.Where(item => item.UserId == owner)
             .Where(s => s.UpdatedAt > since)
             .ToListAsync();
 

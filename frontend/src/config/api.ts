@@ -62,7 +62,8 @@ const getDevBaseUrl = () => {
     }
   }
 
-  const host = getHostFromExpo() || DEV_API_HOST;
+  if (Platform.OS === 'web') return 'http://' + (DEV_API_HOST || window.location.hostname) + ':' + DEV_API_PORT;
+  const host = DEV_API_HOST || getHostFromExpo();
   if (host) {
     return `http://${host}:${DEV_API_PORT}`;// 实机使用电脑 IP
   }
@@ -73,21 +74,10 @@ const getDevBaseUrl = () => {
   return `http://localhost:${DEV_API_PORT}`;
 };
 
-// 生产环境 API URL（可通过环境变量覆盖）
-const PROD_API_URL = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'web' && !__DEV__ ? '' : 'http://127.0.0.1:5050');
-
-// 是否使用开发模式（硬编码数据）
-const isDevMode = process.env.EXPO_PUBLIC_DEV_MODE === 'true';
-
-// API 基础 URL 选择逻辑：
-// 1. 如果 EXPO_PUBLIC_DEV_MODE=true，使用生产后端（Railway）
-// 2. 如果是开发环境（__DEV__），使用本地后端
-// 3. 否则使用生产后端
-const API_BASE_URL = isDevMode
-  ? PROD_API_URL // 开发模式使用 Railway 生产后端
-  : __DEV__
-    ? getDevBaseUrl() // 非开发模式的开发环境（本地后端）
-    : PROD_API_URL; // 生产环境（Railway 部署）
+// Sample recipes change the catalogue, never the network destination.
+// Web deployments use a same-origin proxy. Devices can override the Expo host.
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') ??
+  (__DEV__ ? getDevBaseUrl() : Platform.OS === 'web' ? '' : 'http://127.0.0.1:5050');
 
 export const API_CONFIG = {
   BASE_URL: API_BASE_URL,

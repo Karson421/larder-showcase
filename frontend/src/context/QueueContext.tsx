@@ -86,7 +86,7 @@ function buildQueueFromServer(
 
   for (const item of serverItems) {
     if (!item.recipe) continue;
-    const localId = DEV_MODE && item.recipeId.startsWith(previewPrefix)
+    const localId = item.recipeId.startsWith(previewPrefix)
       ? String(Number(item.recipeId.slice(previewPrefix.length))) : item.recipeId;
     const local = localId !== item.recipeId
       ? [featuredRecipe,...devModeSections.flatMap(section=>section.data)].find(r=>r.id===localId)
@@ -96,7 +96,7 @@ function buildQueueFromServer(
     if (scheduledAt === null) continue;
     const createdAt = parseServerTime(item.createdAt) ?? scheduledAt;
     next.push({
-      recipe,
+      recipe: {...recipe, id: DEV_MODE ? recipe.id : item.recipeId},
       addedAt: createdAt,
       scheduledFor: scheduledAt,
       scheduledId: item.id,
@@ -135,8 +135,8 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    saveQueue();
-  }, [queue]);
+    if(queueLoaded) saveQueue();
+  }, [queue,queueLoaded]);
 
   const loadQueue = async () => {
     try {
@@ -365,6 +365,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       syncInFlightRef.current = false;
     }
   }, [queue, flushPendingDeletes, syncScheduledCreate, refreshScheduledFromServer]);
+
+  useEffect(() => {
+    if (!queueLoaded || !pendingDeletesLoaded) return;
+    void refreshScheduledFromServer();
+  }, [queueLoaded, pendingDeletesLoaded, refreshScheduledFromServer]);
 
   useEffect(() => {
     if (!queueLoaded || !pendingDeletesLoaded) return;

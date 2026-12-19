@@ -3,7 +3,7 @@
   "personalizeBadge": "个性化设置",
   "step": "第 {{current}} 步，共 {{total}} 步",
   "welcome": {
-    "title": "欢迎使用 Larder",
+    "title": "欢迎使用 Tavöla",
     "description": "告诉我们您希望在整个体验中如何称呼您。",
     "placeholder": "您的称呼",
     "validation": "请输入至少两个字符。"

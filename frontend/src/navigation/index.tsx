@@ -167,7 +167,7 @@ function renderAppScreens() {
 
 export function RootNavigator() {
   return (
-    <NavigationContainer>
+    <NavigationContainer documentTitle={{formatter: () => 'Tavöla'}}>
       <RootStack.Navigator
         initialRouteName="AuthLanding"
         screenOptions={{

@@ -101,7 +101,7 @@ public class UsersController : BaseController
 
         existingUser.Name = user.Name;
         existingUser.Email = user.Email;
-        existingUser.GoogleIdentifier = user.GoogleIdentifier;
+        // Identity is bound by the verified Google sign-in flow.
         existingUser.HeightCm = user.HeightCm;
         existingUser.WeightKg = user.WeightKg;
         existingUser.DailyCalorieTarget = user.DailyCalorieTarget;

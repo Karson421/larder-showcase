@@ -1,4 +1,4 @@
-# Larder Showcase
+# Tavöla Showcase
 
 Larder is a mobile recipe and meal-planning application created by a university consulting team. The project combines an Expo React Native client with an ASP.NET Core API.
 

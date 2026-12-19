@@ -1,5 +1,6 @@
+import { buildApiUrl } from './src/config/api';
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, ActivityIndicator, StyleSheet, Text, Linking } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Text, Button, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -25,8 +26,17 @@ import { loadStandardIngredients } from './src/utils/ingredientStandardizer';
 // MediaPipe 在 WebView 中运行，不需要在应用启动时加载任何库
 
 export default function App() {
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/png';
+    icon.href = '/tavola.png';
+    document.head.appendChild(icon);
+  }, []);
+
   // 載入手寫字體
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Pacifico_400Regular,
     'Handwritten': require('./assets/fonts/Handwritten.otf'),
   });
@@ -34,44 +44,33 @@ export default function App() {
   // 追蹤資料庫初始化狀態
   const [isDbReady, setIsDbReady] = useState(false);
 
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    async function prepare() {
-      try {
-        // 啟動時初始化資料庫 (建立資料表)
-        await initializeDatabase();
-        
-        // 加载标准食材表和映射表（用于前端显示优化）
-        // 注意：如果后端API不可用，会使用空缓存（显示原始名称）
-        await loadStandardIngredients();
-      } catch (e) {
-        console.warn(e);
-      } finally {
-        // 無論成功失敗，都標記為準備完成，讓 App 進入主畫面
-        setIsDbReady(true);
-      }
-    }
-    prepare();
-  }, []);
+    let active = true;
+    setFailed(false);
+    const timer = setTimeout(() => { if (active) setFailed(true); }, 20000);
+    // Expo FileSystem's native SQLite path does not exist in a browser.
+    const ready = Platform.OS === 'web'
+      ? fetch(buildApiUrl('/api/guest-session'), {credentials:'same-origin',cache:'no-store'})
+          .then(response => {if(!response.ok) throw new Error('Kitchen session unavailable');})
+      : initializeDatabase();
+    ready.then(() => {
+      if (!active) return;
+      setIsDbReady(true);
+      setFailed(false);
+      void loadStandardIngredients().catch(() => undefined);
+    }).catch(() => { if (active) setFailed(true); }).finally(() => clearTimeout(timer));
+    return () => { active = false; clearTimeout(timer); };
+  }, [attempt]);
 
-  useEffect(() => {
-    const logUrl = (url: string | null) => {
-      if (!url) return;
-      console.log('[Linking] initial URL:', url);
-    };
-
-    // log initial URL
-    Linking.getInitialURL().then(logUrl).catch(() => {});
-
-    const handler = ({ url }: { url: string }) => {
-      console.log('[Linking] received URL event:', url);
-    };
-
-    const sub = Linking.addEventListener('url', handler);
-    return () => sub.remove();
-  }, []);
+  if (failed) return <View style={styles.loadingContainer}>
+    <Text>We couldn't open your kitchen. Your saved data is still here.</Text>
+    <Button title="Try again" onPress={() => retry(n => n+1)} />
+  </View>;
 
   // 如果資料庫或字體還沒好，顯示載入畫面
-  if (!isDbReady || !fontsLoaded) {
+  if (!isDbReady || (!fontsLoaded && !fontError)) {
     return (
       <I18nextProvider i18n={i18n}>
         <View style={styles.loadingContainer}>

@@ -14,7 +14,7 @@ import {
   syncGroceryQueue,
   hasPendingGroceryQueue,
 } from '../services/grocerySync';
-import { getAuthTokenAsync } from '../services/session';
+
 
 const STORAGE_KEY = 'grocery.items';
 
@@ -93,14 +93,6 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
 
       // 1. 先尝试从数据库加载（服务器是数据源）
       try {
-        // 检查是否有有效token
-        const token = await getAuthTokenAsync();
-        const hasValidToken = !!token;
-
-        if (__DEV__) {
-          console.log('[GroceryContext] Has valid token:', hasValidToken);
-        }
-
         const serverItems = await getShoppingItems();
         if (__DEV__) {
           console.log('[GroceryContext] Loaded from server:', serverItems.length, 'items');
@@ -112,34 +104,9 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
           console.log('[GroceryContext] Local items:', JSON.stringify(localItems, null, 2));
         }
 
-        // 只有在有有效token时，才更新本地状态和本地存储
-        // 这样可以避免在无认证时，将默认用户的空数据覆盖真实用户的本地缓存
-        if (hasValidToken) {
-          setItems(localItems);
-          // 同时保存到本地存储（作为离线缓存）
-          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(localItems));
-          if (__DEV__) {
-            console.log('[GroceryContext] Saved to local storage (with valid token)');
-          }
-        } else {
-          // 没有有效token，使用本地存储的数据
-          if (__DEV__) {
-            console.warn('[GroceryContext] No valid token, loading from local storage instead');
-          }
-          const stored = await AsyncStorage.getItem(STORAGE_KEY);
-          if (stored) {
-            const cachedItems = JSON.parse(stored) as GroceryItem[];
-            if (__DEV__) {
-              console.log('[GroceryContext] Loaded from local storage (no token):', cachedItems.length, 'items');
-            }
-            setItems(cachedItems);
-          } else {
-            if (__DEV__) {
-              console.log('[GroceryContext] No local storage data found, showing empty list');
-            }
-            setItems([]);
-          }
-        }
+        // A successful response also covers cookie-authenticated guests.
+        setItems(localItems);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(localItems));
       } catch (error) {
         console.error('[GroceryContext] Failed to load from server:', error);
         // 2. 如果数据库加载失败（离线或网络错误），从本地存储加载
@@ -391,29 +358,13 @@ export function GroceryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleItem = useCallback(async (id: string) => {
-    // 使用函数式更新安全地获取 item（避免闭包陷阱）
-    let updatedItem: GroceryItem | null = null;
-    let itemServerId: string | undefined;
-
-    setItems((prev) => {
-      const item = prev.find((i) => i.id === id);
-      if (!item) return prev; // 如果找不到，不做任何修改
-
-      // 创建更新后的项
-      updatedItem = { ...item, isCompleted: !item.isCompleted };
-      itemServerId = item.serverId;
-
-      // 更新本地状态
-      return prev.map((item) =>
-        item.id === id ? updatedItem! : item
-      );
-    });
-
-    if (!updatedItem) return; // 如果没有找到 item，直接返回
-
-    // 将操作加入同步队列
-    // TypeScript 类型断言：此时 updatedItem 一定不是 null
-    const finalUpdatedItem = updatedItem as GroceryItem;
+    // A React state updater may run after the network operation is scheduled.
+    const current = itemsRef.current.find(item=>item.id===id);
+    if (!current) return;
+    const finalUpdatedItem = {...current,isCompleted:!current.isCompleted};
+    const itemServerId=current.serverId;
+    itemsRef.current=itemsRef.current.map(item=>item.id===id?finalUpdatedItem:item);
+    setItems(itemsRef.current);
     if (itemServerId) {
       // 已同步到服务器：加入更新队列
       await enqueueGroceryOperation(

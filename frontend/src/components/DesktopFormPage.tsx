@@ -48,7 +48,7 @@ export function DesktopFormPage({ title, active, children }: DesktopFormPageProp
           onPress={() => navigation.navigate('MainTabs', { screen: active === 'AI' ? 'Discover' : active } as never)}
           style={styles.logoButton}
         >
-          <Text style={styles.logo}>Larder</Text>
+          <Text style={styles.logo}>Tavöla</Text>
         </TouchableOpacity>
         <Text style={styles.sidebarLabel}>{copy('Workspace', '工作区')}</Text>
         {NAV_ITEMS.map((item) => {

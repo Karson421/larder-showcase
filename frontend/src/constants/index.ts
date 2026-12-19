@@ -1,4 +1,4 @@
-export const APP_NAME = 'Larder';
+export const APP_NAME = 'Tavöla';
 
 export const Colors = {
   // Semantic colors

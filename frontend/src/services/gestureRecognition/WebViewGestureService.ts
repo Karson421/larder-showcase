@@ -1,3 +1,4 @@
+import {poseGate} from './poseGate';
 import React from 'react';
 import { WebView } from 'react-native-webview';
 import { View, StyleSheet } from 'react-native';
@@ -25,9 +26,7 @@ const MEDIAPIPE_HTML = `
   <script>
     const MEDIAPIPE_SCRIPTS = [
       'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
-      'https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js',
-      'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js',
-      'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js'
+      'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js'
     ];
 
     function ensureMediaDevices() {
@@ -81,7 +80,7 @@ const MEDIAPIPE_HTML = `
     }
     let hands = null, camera = null, canvas = null, ctx = null, isInitialized = false;
     function initializeMediaPipe() {
-      hands = new Hands({ locateFile: (file) => \`https://cdn.jsdelivr.net/npm/@mediapipe/hands/\${file}\` });
+      hands = new Hands({ locateFile: (file) => \`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/\${file}\` });
       hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
       hands.onResults(onResults);
       canvas = document.getElementById('canvas');
@@ -113,6 +112,7 @@ const MEDIAPIPE_HTML = `
       ctx.restore();
     }
     function startCamera() {
+      if (camera) return;
       try {
         const video = document.getElementById('video');
         if (!video) {
@@ -132,7 +132,7 @@ const MEDIAPIPE_HTML = `
               await hands.send({ image: video }); 
             }
           }, 
-          width: 640, 
+          facingMode: 'user', width: 640,
           height: 480 
         });
         
@@ -211,10 +211,9 @@ export class WebViewGestureService {
   private isInitialized = false;
   private initInProgress = false;
   private initPromise: Promise<boolean> | null = null;
+  private readonly gate = poseGate();
   private isProcessing = false;
   private landmarksHistory: HandLandmarks[] = [];
-  private lastGestureTime = 0;
-  private lastGestureType: GestureType | null = null;
   private config: GestureConfig = { ...DEFAULT_CONFIG };
   private onGestureDetected?: (gesture: GestureType) => void;
   private onError?: (error: string) => void;
@@ -314,7 +313,7 @@ export class WebViewGestureService {
           this.isInitialized = message.success;
           if (message.success) {
             console.log('[WebViewGestureService] MediaPipe 初始化成功');
-            this.resolveInitialization(true);
+
             // 自动开始相机
             this.start();
           } else {
@@ -325,8 +324,9 @@ export class WebViewGestureService {
 
         case 'cameraStarted':
           if (message.success) {
-            console.log('[WebViewGestureService] 相机已启动');
+            this.resolveInitialization(true);
           } else {
+            this.resolveInitialization(false);
             this.onError?.(`相机启动失败: ${message.error || '未知错误'}`);
           }
           break;
@@ -335,6 +335,7 @@ export class WebViewGestureService {
           if (message.data) {
             this.processHandLandmarks(message.data);
           } else {
+            this.gate(null);
             // 没有检测到手部，清空历史（但保留最近一帧）
             if (this.landmarksHistory.length > 1) {
               this.landmarksHistory = [];
@@ -380,11 +381,9 @@ export class WebViewGestureService {
         pinchSwipeThreshold: this.config.pinchSwipeThreshold,
       });
 
-      // 如果识别到手势，触发回调
-      if (gesture && this.shouldTriggerGesture(gesture)) {
+      if (!gesture) this.gate(null);
+      if (gesture && this.gate(gesture)) {
         this.onGestureDetected?.(gesture);
-        this.lastGestureTime = Date.now();
-        this.lastGestureType = gesture;
         console.log('[WebViewGestureService] 识别到手势:', gesture);
       }
 
@@ -398,21 +397,6 @@ export class WebViewGestureService {
     } finally {
       this.isProcessing = false;
     }
-  }
-
-  /**
-   * 检查是否应该触发手势（冷却时间）
-   */
-  private shouldTriggerGesture(gesture: GestureType): boolean {
-    const now = Date.now();
-    const baseCooldown = this.config.gestureCooldown;
-    const sameCooldown = this.config.gestureCooldownSameMs ?? baseCooldown;
-    const differentCooldown = this.config.gestureCooldownDifferentMs ?? baseCooldown;
-    const cooldown =
-      this.lastGestureType && this.lastGestureType === gesture
-        ? sameCooldown
-        : differentCooldown;
-    return now - this.lastGestureTime >= cooldown;
   }
 
   /**
@@ -477,8 +461,6 @@ export class WebViewGestureService {
     this.landmarksHistory = [];
     this.onGestureDetected = undefined;
     this.onError = undefined;
-    this.lastGestureTime = 0;
-    this.lastGestureType = null;
     this.initInProgress = false;
     this.initPromise = null;
     this.resolveInitialization(false);

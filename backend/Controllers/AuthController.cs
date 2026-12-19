@@ -50,7 +50,7 @@ public class AuthController : BaseController
             _configuration["GoogleAuth:IosClientId"],
         };
         _googleAudiences = googleAudiences
-            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id))
             .ToArray();
     }
 

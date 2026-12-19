@@ -51,9 +51,14 @@ var jwtAudience = builder.Configuration["Jwt:Audience"]
 var jwtKey = builder.Configuration["Jwt:Key"];
 var jwtEnabled = !string.IsNullOrWhiteSpace(jwtIssuer) && !string.IsNullOrWhiteSpace(jwtKey);
 
+if (!builder.Environment.IsDevelopment() && (!jwtEnabled || jwtKey!.Length < 32 ||
+    string.IsNullOrWhiteSpace(jwtAudience) || string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")) ||
+    !Uri.TryCreate(builder.Configuration["Demo:Origin"], UriKind.Absolute, out var site) || site.Scheme != "https"))
+    throw new InvalidOperationException("Set JWT issuer, audience, strong key, PostgreSQL and HTTPS origin.");
+
 if (jwtEnabled)
 {
-    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+    var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey!));
     builder.Services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
@@ -99,7 +104,13 @@ builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<IngredientNormalizationService>();
 
 // HttpClient for external API calls
-builder.Services.AddHttpClient<RecipeService>();
+builder.Services.AddHttpClient<RecipeService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.MaxResponseContentBufferSize = 3 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler {
+    AllowAutoRedirect = false, UseCookies = false
+});
 
 // FluentValidation - 自动扫描并注册所有验证器
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
@@ -109,17 +120,35 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.AllowAnyOrigin()
-            .AllowAnyMethod()
+        if (builder.Environment.IsDevelopment()) policy.AllowAnyOrigin();
+        else policy.WithOrigins(builder.Configuration["Demo:Origin"]!);
+        policy.AllowAnyMethod()
             .AllowAnyHeader();
     });
 });
 
 var app = builder.Build();
+if (!app.Environment.IsDevelopment() && app.Configuration["TrustedProxy"] is string proxy)
+{
+    var options = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+            Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1
+    };
+    options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    app.UseForwardedHeaders(options);
+}
+app.MapGet("/api/guest-session", () => Results.NoContent());
+app.MapGet("/healthz", () => Results.Ok(new {status="ok"}));
 if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Larder:Preview"))
     await LocalPreview.ConfigureAsync(app);
 else
+{
+    if (app.Configuration.GetValue<bool>("Larder:SeedCatalogue"))
+        await LocalPreview.SeedAsync(app, "catalogue.json");
     KitchenDemo.Map(app);
+}
 
 // Configure the HTTP request pipeline
 // Swagger 应该在 HTTPS 重定向之前注册，以便在开发环境中正常工作
@@ -146,6 +175,7 @@ if (jwtEnabled)
     app.UseAuthentication();
 }
 app.UseAuthorization();
+if (!app.Environment.IsDevelopment()) app.Use(VisitorSession.Handle);
 app.MapControllers();
 
 if (!jwtEnabled)

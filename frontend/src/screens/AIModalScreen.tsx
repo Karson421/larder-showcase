@@ -1209,7 +1209,7 @@ ${userContent || 'Tell me more about this recipe.'}`;
             <View style={[styles.inputArea, { paddingBottom: inputAreaBottomPadding }]}>
               {!!limited && <View style={{padding:12,gap:6}}>
                 <Text accessibilityLiveRegion="polite">{limited === 'site' ? copy("Today's site-wide AI allowance is used up.", "今天全站的 AI 额度已用完。") : limited === 'recipe' ? copy("You've reached the recipe and photo limit. Try a short cooking question.", "食谱和照片额度已用完，仍可尝试简短提问。") : copy("You've reached the quick question limit. Recipe requests have a separate allowance.", "简短提问额度已用完，生成食谱有单独额度。")}{copy(" Resets at 00:00 UTC.", " UTC 零点重置。")}</Text>
-                {contact ? <TouchableOpacity accessibilityRole="link" onPress={()=>Linking.openURL('mailto:'+contact+'?subject='+encodeURIComponent('Larder demo — extra AI requests')+'&body='+encodeURIComponent('Hi Karson, could you increase the AI demo allowance for Larder? Thank you!'))}>
+                {contact ? <TouchableOpacity accessibilityRole="link" onPress={()=>Linking.openURL('mailto:'+contact+'?subject='+encodeURIComponent('Tavöla demo — extra AI requests')+'&body='+encodeURIComponent('Hi Karson, could you increase the AI demo allowance for Tavöla? Thank you!'))}>
                   <Text style={{color:'#135944',fontWeight:'600'}}>{copy('Email Karson for more requests','发邮件给 Karson 申请更多额度')} · {contact}</Text>
                 </TouchableOpacity> : <Text>{copy('Email Karson via his portfolio to request more usage.','请通过作品集里的邮箱联系 Karson 增加额度。')}</Text>}
               </View>}

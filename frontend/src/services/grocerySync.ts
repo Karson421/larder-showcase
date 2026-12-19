@@ -194,13 +194,6 @@ async function processQueueItem(
   tokenOverride?: string
 ): Promise<'success' | 'retry' | 'drop'> {
   const token = tokenOverride || (await getAuthTokenAsync());
-  if (!token) {
-    if (__DEV__) {
-      console.warn('[GrocerySync] missing token, skip send', item.key);
-    }
-    return 'retry';
-  }
-
   try {
     if (item.operation === 'create') {
       if (!item.data) {

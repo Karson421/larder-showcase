@@ -17,6 +17,8 @@ import { useTranslation } from 'react-i18next';
 import { Colors, Spacing, BorderRadius, Typography } from '../constants';
 import { BlurScreenWrapper, useBlurHeaderHeight } from '../components/BlurScreenWrapper';
 import type { RootStackParamList, Recipe } from '../types';
+import {buildApiUrl} from '../config/api';
+import {getAuthTokenAsync} from '../services/session';
 import { getLocalFavorites } from '../services/localFavorites';
 import { recipes as allRecipes } from '../data/recipes';
 import { isAIRecipeId, getLocalAIRecipe } from '../services/localAIRecipes';
@@ -25,7 +27,7 @@ const { width } = Dimensions.get('window');
 
 const GRID_PADDING = Spacing.md;
 const GRID_GAP = Spacing.sm;
-const CARD_WIDTH = (width - GRID_PADDING * 2 - GRID_GAP) / 2;
+const CARD_WIDTH = Math.min(300,(width - GRID_PADDING * 2 - GRID_GAP) / 2);
 const CARD_HEIGHT = CARD_WIDTH * 1.4;
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -137,7 +139,14 @@ export function FavoritesScreen() {
 
   const loadFavorites = async () => {
     try {
-      const favoriteIds = await getLocalFavorites();
+      const local = await getLocalFavorites();
+      const token = await getAuthTokenAsync();
+      const remote = await fetch(buildApiUrl('/api/favorites'), {
+        headers: token ? { Authorization: 'Bearer '+token } : {}
+      }).then(r=>r.ok?r.json():null).catch(()=>null);
+      const saved: string[] = (remote?.data || []).map((row:{id:string})=>
+        row.id.startsWith('00000000-0000-4000-8000-') ? String(Number(row.id.slice(-12))) : row.id);
+      const favoriteIds = [...new Set([...saved,...local])];
       // Convert IDs to full Recipe objects with local images if available
       const favoriteRecipes = await Promise.all(
         favoriteIds.map(async (id) => {
@@ -147,7 +156,11 @@ export function FavoritesScreen() {
             return aiRecipe;
           }
           // Regular recipe from allRecipes
-          const recipe = allRecipes.find((r) => r.id === id);
+          let recipe = allRecipes.find((r) => r.id === id);
+          if (!recipe && process.env.EXPO_OS === 'web' && /^\d+$/.test(id)) {
+            const response = await fetch('/catalogue/' + Number(id)%64 + '.json');
+            if (response.ok) recipe = (await response.json() as Recipe[]).find(row => row.id === id);
+          }
           if (!recipe) return null;
           // Add local image if available
           const localImage = localImages[id];
@@ -181,6 +194,7 @@ export function FavoritesScreen() {
         numColumns={2}
         contentContainerStyle={[
           styles.gridContainer,
+          {width:"100%",maxWidth:660,alignSelf:"center"},
           { paddingTop: headerHeight + Spacing.md, paddingBottom: insets.bottom + Spacing.md },
         ]}
         columnWrapperStyle={styles.row}

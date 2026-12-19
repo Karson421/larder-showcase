@@ -1,6 +1,5 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import * as Localization from 'expo-localization';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // 导入语言包
@@ -23,20 +22,10 @@ export const SUPPORTED_LANGUAGES = [
 
 export type LanguageCode = (typeof SUPPORTED_LANGUAGES)[number]['code'];
 
-// 获取默认语言（基于系统语言）
-const getDefaultLanguage = (): LanguageCode => {
-  const systemLocale = Localization.getLocales()[0]?.languageCode || 'en';
-  // 如果系统语言是中文，使用中文；否则使用英文
-  if (systemLocale.startsWith('zh')) {
-    return 'zh';
-  }
-  return 'en';
-};
-
 // 初始化 i18n
 i18n.use(initReactI18next).init({
   resources,
-  lng: getDefaultLanguage(), // 默认使用系统语言
+  lng: 'en',
   fallbackLng: 'en',
   interpolation: {
     escapeValue: false, // React 已经处理 XSS

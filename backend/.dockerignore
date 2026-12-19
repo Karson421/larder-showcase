@@ -1,0 +1,15 @@
+**/.env*
+**/node_modules
+**/obj
+**/bin
+**/*.sqlite*
+**/*.db
+**/*.key
+**/*.pem
+**/*.pfx
+**/*serviceAccount*.json
+**/appsettings*.json
+**/.git
+**/quota
+**/covers
+**/.preview*

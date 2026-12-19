@@ -264,7 +264,8 @@ export function RecipeListScreen() {
   const [importedRecipes, setImportedRecipes] = useState<Recipe[]>([]);
   const [importedLoaded, setImportedLoaded] = useState(false);
   const [cacheReady, setCacheReady] = useState(false);
-  const [editorPick, setEditorPick] = useState<Recipe | null>(null);
+  const [recommendedPick, setEditorPick] = useState<Recipe | null>(null);
+  const editorPick = recommendedPick ?? (Platform.OS === "web" ? featuredRecipe as Recipe : null);
   const lastLanguageRef = React.useRef(i18n.language);
 
   // Section title mapping for navigation
@@ -1140,6 +1141,15 @@ export function RecipeListScreen() {
       { title: t('recipes.sections.popular'), key: 'Popular This Week', data: popularSectionData },
     ];
 
+    // Keep the catalogue useful for a new visitor before preferences exist.
+    if (Platform.OS === 'web') {
+      for (const section of baseSections) {
+        if (!section.data.length) {
+          const curated = devModeSections.find(item => item.title === section.key);
+          if (curated) section.data = curated.data as Recipe[];
+        }
+      }
+    }
     const sectionsWithViewed = !recentlyViewedLoaded || recentlyViewedSectionData.length === 0
       ? baseSections
       : [
@@ -1196,6 +1206,11 @@ export function RecipeListScreen() {
       return;
     }
 
+    const selected = sections.find(section => section.key === sectionKey);
+    if (Platform.OS === 'web' && selected?.data.some(recipe => !!recipe.localImage)) {
+      navigation.navigate('SectionDetail', {title, recipes: selected.data});
+      return;
+    }
     if (sectionKey === 'For You') {
       navigation.navigate('SectionDetail', { title, recipes: forYouSectionData });
       return;

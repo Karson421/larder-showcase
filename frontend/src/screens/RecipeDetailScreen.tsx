@@ -42,7 +42,7 @@ import { getRecipeById } from '../services/api/recipeApi';
 import { DEV_MODE } from '../config/devMode';
 import { isLocalFavorite, toggleLocalFavorite } from '../services/localFavorites';
 import { getFavoriteStatus, toggleFavorite } from '../services/api/favoritesApi';
-import { getAuthToken } from '../services/session';
+import {localImageRecipeIds} from '../data/homePageData';
 import { isAIRecipeId, saveLocalAIRecipe } from '../services/localAIRecipes';
 import * as ImagePicker from 'expo-image-picker';
 import { RecipeImage } from '../components/RecipeImage';
@@ -135,6 +135,9 @@ export function RecipeDetailScreen() {
   const { recipe: initialRecipe } = route.params;
   const [recipe, setRecipe] = useState(initialRecipe);
   const recipeId = initialRecipe.id;
+  const favouriteKey = localImageRecipeIds.includes(recipeId)
+    ? '00000000-0000-4000-8000-'+recipeId.padStart(12,'0')
+    : recipeId;
   const isAIRecipe = isAIRecipeId(recipeId);
   useEffect(() => {
     if (!isAIRecipe || initialRecipe.image) return;
@@ -177,11 +180,10 @@ export function RecipeDetailScreen() {
         return;
       }
 
-      const token = getAuthToken();
-      if (token && !DEV_MODE) {
+      if (/^[0-9a-f-]{36}$/i.test(favouriteKey)) {
         // User is logged in - check from API
         try {
-          const status = await getFavoriteStatus(recipeId);
+          const status = await getFavoriteStatus(favouriteKey);
           setIsFavorite(status.isFavorite);
         } catch (error) {
           console.warn('Failed to get favorite status from API', error);
@@ -215,10 +217,9 @@ export function RecipeDetailScreen() {
         return;
       }
 
-      const token = getAuthToken();
-      if (token && !DEV_MODE) {
+      if (/^[0-9a-f-]{36}$/i.test(favouriteKey)) {
         // User is logged in - use API
-        const result = await toggleFavorite({ recipeId });
+        const result = await toggleFavorite({ recipeId:favouriteKey });
         setIsFavorite(result.isFavorite);
         showToast({
           title: result.isFavorite ? t('recipes.addedToFavorites') : t('recipes.removedFromFavorites'),
@@ -259,7 +260,7 @@ export function RecipeDetailScreen() {
 
   useEffect(() => {
     // Skip API call in DEV_MODE - use local data from route params
-    if (DEV_MODE) {
+    if (DEV_MODE || isAIRecipe || /^\d+$/.test(recipeId)) {
       return;
     }
 

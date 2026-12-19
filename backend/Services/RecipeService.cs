@@ -392,7 +392,11 @@ public class RecipeService
 
         // 3. 下载HTML
         _logger.LogInformation("Downloading recipe from URL: {Url} for user: {UserId}", request.SourceUrl, userId);
-        var html = await _httpClient.GetStringAsync(request.SourceUrl);
+        string[] recipeHosts = ["www.allrecipes.com", "www.food.com", "www.bbcgoodfood.com", "www.recipetineats.com", "www.simplyrecipes.com", "www.seriouseats.com"];
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length > 0 ||
+            !recipeHosts.Contains(uri.IdnHost, StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Import a secure recipe URL from Allrecipes, Food.com, BBC Good Food, RecipeTin Eats, Simply Recipes or Serious Eats.");
+        var html = await _httpClient.GetStringAsync(uri);
 
         // 4. 解析HTML中的Recipe数据
         var extractedData = ExtractRecipeFromHtml(html);

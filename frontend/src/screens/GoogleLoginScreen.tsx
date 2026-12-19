@@ -216,8 +216,8 @@ export function GoogleLoginScreen() {
 
       {/* Top Header */}
       <View style={[styles.topHeader, { top: insets.top + Spacing.sm }]}>
-        {/* Larder Logo */}
-        <Text style={styles.logoText}>Larder</Text>
+        {/* Tavöla Logo */}
+        <Text style={styles.logoText}>Tavöla</Text>
 
         {googleEnabled && (
 <TouchableOpacity
@@ -284,8 +284,8 @@ export function GoogleLoginScreen() {
             )}
             <Text style={styles.termsText}>
               {copy(
-                'Trying sample recipes? Favorites, plans, groceries and edits are saved only on this device.',
-                '试用示例食谱时，收藏、计划、购物清单和修改只保存在本机。'
+                'Explore saved recipes, a meal plan and a shopping list in the demo kitchen.',
+                '进入演示厨房，查看收藏的食谱、本周计划和购物清单。'
               )}
             </Text>
             <Text style={styles.termsText}>

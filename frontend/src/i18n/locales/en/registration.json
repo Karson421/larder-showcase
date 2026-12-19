@@ -1,9 +1,9 @@
 {
   "title": "Profile Setup",
-  "personalizeBadge": "Personalize Larder",
+  "personalizeBadge": "Personalize Tavöla",
   "step": "Step {{current}} of {{total}}",
   "welcome": {
-    "title": "Welcome to Larder",
+    "title": "Welcome to Tavöla",
     "description": "Tell us how you would like to be addressed across the experience.",
     "placeholder": "Preferred name",
     "validation": "Please enter at least two characters."

@@ -307,7 +307,7 @@ export function UserProfileScreen() {
               {/* Profile Header */}
               <View style={[styles.profileHeader,desktop && {flexDirection:'column',alignItems:'flex-start',padding:28,backgroundColor:'#183e30',borderRadius:20,gap:18}]}>
                 <View style={styles.avatarContainer}>
-                   {DEV_MODE && profile.email==='demo@example.com' ? (
+                   {!profile.isLoggedIn || profile.email==='demo@example.com' ? (
                     <View style={{width:80,height:80,borderRadius:40,backgroundColor:'#ffcf78',alignItems:'center',justifyContent:'center'}}>
                       <Text style={{fontSize:49,lineHeight:62,color:'#204938',fontFamily:'Pacifico_400Regular'}}>d</Text>
                     </View>
@@ -323,10 +323,10 @@ export function UserProfileScreen() {
                 </View>
                 <View style={desktop ? {gap:3} : styles.profileInfo}>
                   <Text style={[styles.profileName,desktop && {color:'#fffaf0',fontFamily:'Georgia, serif',fontSize:36,lineHeight:43}]}>
-                    {profile.isLoggedIn ? profile.name : t('profile.guest')}
+                    {profile.isLoggedIn ? profile.name : 'Demo'}
                   </Text>
                   <Text style={[styles.profileEmail,desktop && {color:'#cee0cf'}]}>
-                    {profile.isLoggedIn ? profile.email : t('profile.signInPrompt')}
+                    {profile.isLoggedIn ? profile.email : copy('Your sample kitchen','你的示例厨房')}
                   </Text>
                 </View>
               </View>
@@ -343,7 +343,12 @@ export function UserProfileScreen() {
               </>}
               </View>
               <View style={desktop ? {flex:1,gap:22} : undefined}>
-              {/* Activity Section - Only for logged in users */}
+              {!profile.isLoggedIn && (
+                <Section title={copy('Your kitchen','你的厨房')}>
+                  <MenuItem icon={Heart} sfSymbol="heart" title={copy('Saved recipes','已收藏的食谱')}
+                    onPress={()=>navigation.navigate('Favorites')} />
+                </Section>
+              )}
               {profile.isLoggedIn && (
                 <Section title={t('profile.sections.activity')}>
                   <MenuItem

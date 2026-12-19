@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Larder Showcase",
+    "name": "Tavöla",
     "slug": "larder-showcase",
     "scheme": "larder",
     "version": "1.0.0",
@@ -44,7 +44,7 @@
       "**/*"
     ],
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./public/tavola.png"
     },
     "plugins": [
       "expo-sqlite",

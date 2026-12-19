@@ -308,17 +308,7 @@ export function GroceryScreen() {
             // 获取 token 并同步队列
             try {
               const token = await getAuthTokenAsync();
-              if (token) {
-                await syncGroceryQueue({ token });
-                if (__DEV__) {
-                  const pendingAfterSync = await hasPendingGroceryQueue();
-                  console.log('[GroceryScreen] pending queue after sync:', pendingAfterSync);
-                }
-              } else {
-                if (__DEV__) {
-                  console.warn('[GroceryScreen] No token available, will retry later');
-                }
-              }
+              await syncGroceryQueue({ token });
             } catch (syncError) {
               // 同步失败（可能是网络问题），但不影响显示本地数据
               if (__DEV__) {

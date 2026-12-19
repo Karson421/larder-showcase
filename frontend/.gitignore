@@ -39,4 +39,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
-scripts/
+scripts/*
+!scripts/web-catalogue.mjs
+
+/public/catalogue/
+/src/data/recipes.web.ts
+
+/public/hands/
